@@ -29,3 +29,17 @@
 ## Предлагаемый порядок проработки
 
 Ядро механик: 00 → 03 → 04 → 05 → 06 → 08. Затем деньги и право: 13 → 14 → 11 → 12. Затем мир и ИИ: 09 → 10 → 07 → 02 → 15. Затем запуск: 17 → 18 → 16 → 01 → 19. ПМ может менять порядок.
+
+## Доска проекта (настройка один раз, ~3 минуты)
+
+GitHub Projects создаётся вручную владельцем или ПМом:
+
+1. github.com/kurtamet → вкладка **Projects** → **New project** → шаблон **Board**, название «MMORPG Live — концепт».
+2. Колонки (поле Status): **Каркас**, **В проработке**, **На ревью**, **Закрыт**.
+3. **Add item** → вставить `kurtamet/MMORPGLive#1` … `#21` (или «Add items from repository» и выбрать все issues с меткой `section`). Все разделы попадают в «Каркас».
+4. В настройках проекта: Workflows → включить «Item closed → Закрыт» и «Pull request merged → Закрыт».
+5. Привязать доску к репозиторию: Repository → Projects → Link a project.
+
+## Доступ
+
+Владелец приглашает ПМа: Settings → Collaborators → Add people (роль Write или Maintain). Для обсуждений удобно включить вкладку Discussions: Settings → General → Features → Discussions.

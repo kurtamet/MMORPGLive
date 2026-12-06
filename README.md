@@ -25,28 +25,28 @@
 
 Статусы: 🟡 Каркас → 🔵 В проработке → 🟣 На ревью → 🟢 Закрыт
 
-| # | Раздел | Статус | Ветка |
-|---|---|---|---|
-| 00 | [Видение, принципы и УТП](sections/00-vision/README.md) | 🟡 Каркас | `section/00-vision` |
-| 01 | [Целевая аудитория и сегменты](sections/01-audience/README.md) | 🟡 Каркас | `section/01-audience` |
-| 02 | [Основной игровой цикл и динамики](sections/02-core-loop/README.md) | 🟡 Каркас | `section/02-core-loop` |
-| 03 | [Многогранник умений, классы и роли](sections/03-skill-polygon/README.md) | 🟡 Каркас | `section/03-skill-polygon` |
-| 04 | [Класс Наставники](sections/04-mentors/README.md) | 🟡 Каркас | `section/04-mentors` |
-| 05 | [Социальный рейтинг и репутация](sections/05-social-rating/README.md) | 🟡 Каркас | `section/05-social-rating` |
-| 06 | [Прокачка, тесты-«боссы» и квесты](sections/06-progression/README.md) | 🟡 Каркас | `section/06-progression` |
-| 07 | [Проекты и комната проекта](sections/07-project-room/README.md) | 🟡 Каркас | `section/07-project-room` |
-| 08 | [Доли, договор клана и управление](sections/08-equity-governance/README.md) | 🟡 Каркас | `section/08-equity-governance` |
-| 09 | [Роль ИИ](sections/09-ai/README.md) | 🟡 Каркас | `section/09-ai` |
-| 10 | [Мир, постройки и визуал](sections/10-world/README.md) | 🟡 Каркас | `section/10-world` |
-| 11 | [Экономика и монетизация](sections/11-economy/README.md) | 🟡 Каркас | `section/11-economy` |
-| 12 | [Инвесторы](sections/12-investors/README.md) | 🟡 Каркас | `section/12-investors` |
-| 13 | [Смарт-контракты, эскроу и расчёты](sections/13-smart-contracts/README.md) | 🟡 Каркас | `section/13-smart-contracts` |
-| 14 | [Правовое: крипто-юрлицо, IP, юрисдикция](sections/14-legal-ip/README.md) | 🟡 Каркас | `section/14-legal-ip` |
-| 15 | [Мотивация и удержание](sections/15-motivation/README.md) | 🟡 Каркас | `section/15-motivation` |
-| 16 | [Go-to-market и сообщество](sections/16-go-to-market/README.md) | 🟡 Каркас | `section/16-go-to-market` |
-| 17 | [Технологическая архитектура и инфраструктура](sections/17-tech-architecture/README.md) | 🟡 Каркас | `section/17-tech-architecture` |
-| 18 | [Безопасность, анти-фрод и модерация](sections/18-trust-safety/README.md) | 🟡 Каркас | `section/18-trust-safety` |
-| 19 | [Roadmap разработки и ресурсы](sections/19-delivery/README.md) | 🟡 Каркас | `section/19-delivery` |
+| # | Раздел | Статус | Ветка | Issue |
+|---|---|---|---|---|
+| 00 | [Видение, принципы и УТП](sections/00-vision/README.md) | 🟡 Каркас | `section/00-vision` | [#1](../../issues/1) |
+| 01 | [Целевая аудитория и сегменты](sections/01-audience/README.md) | 🟡 Каркас | `section/01-audience` | [#2](../../issues/2) |
+| 02 | [Основной игровой цикл и динамики](sections/02-core-loop/README.md) | 🟡 Каркас | `section/02-core-loop` | [#3](../../issues/3) |
+| 03 | [Многогранник умений, классы и роли](sections/03-skill-polygon/README.md) | 🟡 Каркас | `section/03-skill-polygon` | [#4](../../issues/4) |
+| 04 | [Класс Наставники](sections/04-mentors/README.md) | 🟡 Каркас | `section/04-mentors` | [#5](../../issues/5) |
+| 05 | [Социальный рейтинг и репутация](sections/05-social-rating/README.md) | 🟡 Каркас | `section/05-social-rating` | [#6](../../issues/6) |
+| 06 | [Прокачка, тесты-«боссы» и квесты](sections/06-progression/README.md) | 🟡 Каркас | `section/06-progression` | [#7](../../issues/7) |
+| 07 | [Проекты и комната проекта](sections/07-project-room/README.md) | 🟡 Каркас | `section/07-project-room` | [#8](../../issues/8) |
+| 08 | [Доли, договор клана и управление](sections/08-equity-governance/README.md) | 🟡 Каркас | `section/08-equity-governance` | [#9](../../issues/9) |
+| 09 | [Роль ИИ](sections/09-ai/README.md) | 🟡 Каркас | `section/09-ai` | [#10](../../issues/10) |
+| 10 | [Мир, постройки и визуал](sections/10-world/README.md) | 🟡 Каркас | `section/10-world` | [#11](../../issues/11) |
+| 11 | [Экономика и монетизация](sections/11-economy/README.md) | 🟡 Каркас | `section/11-economy` | [#12](../../issues/12) |
+| 12 | [Инвесторы](sections/12-investors/README.md) | 🟡 Каркас | `section/12-investors` | [#13](../../issues/13) |
+| 13 | [Смарт-контракты, эскроу и расчёты](sections/13-smart-contracts/README.md) | 🟡 Каркас | `section/13-smart-contracts` | [#14](../../issues/14) |
+| 14 | [Правовое: крипто-юрлицо, IP, юрисдикция](sections/14-legal-ip/README.md) | 🟡 Каркас | `section/14-legal-ip` | [#15](../../issues/15) |
+| 15 | [Мотивация и удержание](sections/15-motivation/README.md) | 🟡 Каркас | `section/15-motivation` | [#16](../../issues/16) |
+| 16 | [Go-to-market и сообщество](sections/16-go-to-market/README.md) | 🟡 Каркас | `section/16-go-to-market` | [#17](../../issues/17) |
+| 17 | [Технологическая архитектура и инфраструктура](sections/17-tech-architecture/README.md) | 🟡 Каркас | `section/17-tech-architecture` | [#18](../../issues/18) |
+| 18 | [Безопасность, анти-фрод и модерация](sections/18-trust-safety/README.md) | 🟡 Каркас | `section/18-trust-safety` | [#19](../../issues/19) |
+| 19 | [Roadmap разработки и ресурсы](sections/19-delivery/README.md) | 🟡 Каркас | `section/19-delivery` | [#20](../../issues/20) |
 
 ## Источники
 
