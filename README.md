@@ -38,7 +38,7 @@
 | 08 | [Доли, договор клана и управление](sections/08-equity-governance/README.md) | 🟡 Каркас | `section/08-equity-governance` | [#9](../../issues/9) |
 | 09 | [Роль ИИ](sections/09-ai/README.md) | 🟡 Каркас | `section/09-ai` | [#10](../../issues/10) |
 | 10 | [Мир, постройки и визуал](sections/10-world/README.md) | 🟡 Каркас | `section/10-world` | [#11](../../issues/11) |
-| 11 | [Экономика и монетизация](sections/11-economy/README.md) | 🟡 Каркас | `section/11-economy` | [#12](../../issues/12) |
+| 11 | [Экономика и монетизация](sections/11-economy/README.md) | 🔵 В проработке | `section/11-economy` | [#12](../../issues/12) |
 | 12 | [Инвесторы](sections/12-investors/README.md) | 🟡 Каркас | `section/12-investors` | [#13](../../issues/13) |
 | 13 | [Смарт-контракты, эскроу и расчёты](sections/13-smart-contracts/README.md) | 🟡 Каркас | `section/13-smart-contracts` | [#14](../../issues/14) |
 | 14 | [Правовое: крипто-юрлицо, IP, юрисдикция](sections/14-legal-ip/README.md) | 🟡 Каркас | `section/14-legal-ip` | [#15](../../issues/15) |
