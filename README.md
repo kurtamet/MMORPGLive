@@ -51,6 +51,7 @@
 | 17 | [Технологическая архитектура и инфраструктура](sections/17-tech-architecture/README.md) | 🟡 Каркас | `section/17-tech-architecture` | [#18](../../issues/18) |
 | 18 | [Безопасность, анти-фрод и модерация](sections/18-trust-safety/README.md) | 🟡 Каркас | `section/18-trust-safety` | [#19](../../issues/19) |
 | 19 | [Roadmap разработки и ресурсы](sections/19-delivery/README.md) | 🟡 Каркас | `section/19-delivery` | [#20](../../issues/20) |
+| 20 | [ИИ-жители](sections/20-ai-residents/README.md) | 🔵 В проработке | `claude/project-thread-9q9xf4` | [#31](../../issues/31) |
 
 ## Источники
 
