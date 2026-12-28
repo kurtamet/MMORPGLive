@@ -292,17 +292,20 @@ class Work(Case):
             schema.check([], schema.many([1], least=1))
 
     def test_projects_do_not_mix(self):
-        for title in ("AI Workflow Gate", "Expert Validation Gate"):
+        for title in ("AI Workflow Gate", "Expert Validation Gate (EVG)"):
             self.w.start_project(self.w.add_idea("iskra", title, "а", "б", "в", "г"), HUMAN)
         self.s.run("UPDATE projects SET coordinator='yakor'")
         self.s.run("INSERT OR IGNORE INTO members SELECT id,'yakor','к','in' FROM projects")
         task = dict(assignee="yakor", criteria="есть список")
         for title in ("Опросник для EVG", "Список для Expert Validation Gate"):
-            self.assertEqual(self.w.stray(1, title), "Expert Validation Gate")
+            self.assertEqual(self.w.stray(1, title), "Expert Validation Gate (EVG)")
             with self.assertRaises(Refused):
                 self.do("yakor", "create_task", project_id=1, title=title, **task)
+        both = "Поиск экспертов для EVG (AI Workflow Gate)"
+        self.assertIsNone(self.w.stray(1, both))
         self.w.add_idea("iskra", "Pre-Shipment Compliance Audit для импортёров", "а", "б", "в", "г")
         self.assertTrue(self.w.stray(1, "Проверка спроса для Pre-Shipment Compliance Audit (Idea 11)"))
+        self.w.human("idea_reject", {"id": 3, "reason": "не нужна"})  # иначе координатор обязан сначала ответить рынку
         self.do("yakor", "create_task", project_id=2, title="Опросник для EVG", **task)
         self.do("yakor", "create_task", project_id=1, title="Чем AI Workflow Gate отличается от EVG", **task)
         self.s.run("UPDATE tasks SET project_id=1")

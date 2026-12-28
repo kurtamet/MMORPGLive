@@ -121,8 +121,9 @@ class World:
     def stray(self, project_id: int, text: str) -> str | None:
         """Название другой живой затеи, о которой на самом деле этот текст. Узнаём по имени и по сокращению вроде EVG."""
         def mentioned(name: str) -> bool:
-            words = re.findall(r"\w+", name)
-            short = "".join(x[0] for x in words).upper()
+            given = re.search(r"\(([^()\s]{2,10})\)", name)  # «Expert Validation Gate (EVG)»: сокращение уже дано
+            name = re.sub(r"\([^()]*\)", " ", name)
+            short = given[1] if given else "".join(x[0] for x in re.findall(r"\w+", name)).upper()
             start = " ".join(name.lower().split()[:3])  # длинные названия жители сокращают до первых слов
             return start in " ".join(text.lower().split()) or (len(short) > 2 and re.search(rf"\b{re.escape(short)}\b", text) is not None)
         own = self.project(project_id)
