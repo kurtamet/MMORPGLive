@@ -8,7 +8,7 @@ temperature = 1.0
 feeds = [
   "https://habr.com/ru/rss/articles/",
   "https://vc.ru/rss",
-  "https://news.ycombinator.com/rss",
+  "https://hnrss.org/frontpage",
   "https://www.producthunt.com/feed",
   "https://habr.com/ru/rss/flows/marketing/articles/",
   "https://hnrss.org/ask",

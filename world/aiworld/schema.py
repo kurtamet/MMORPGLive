@@ -50,6 +50,8 @@ def check(value, spec: dict, path: str = "") -> None:
     elif spec["type"] == "string":
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"{where}: нужен непустой текст")
+        if "maxLength" in spec and value.endswith(" "):
+            raise ValueError(f"{where}: текст обрывается. Внутри текста ставь кавычки «ёлочки», а не \"")
         if len(value) > spec.get("maxLength", len(value)):
             raise ValueError(f"{where}: длиннее {spec['maxLength']} знаков, сократи")
     elif spec["type"] == "number":

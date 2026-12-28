@@ -17,6 +17,8 @@ from .rules import MAX_ATTEMPTS, PLACES, Refused, World, loads
 from .schema import choice, flag, many, number, text
 
 FEED_PAUSE = 30
+MARKET_PAUSE = 5  # сколько тактов координатор не смотрит на рынок после отказа
+WORK = {"finish_task", "ask_human", "propose_question"}
 REQUEST_KINDS = ["доступ", "аккаунт", "платёж", "публикация", "разговор с клиентом", "юрист", "решение", "другое"]
 
 
@@ -48,9 +50,18 @@ def available(w: World, c: Character, last: bool = False) -> dict[str, tuple[Act
             found[a.name] = (a, params)
     if any(a.kind == "duty" for a, _ in found.values()):
         found = {n: v for n, v in found.items() if v[0].kind != "free"}
+    elif overdue(w, c):
+        found = {n: v for n, v in found.items() if v[0].kind != "free" or n in WORK}
     if last:
         found = {n: v for n, v in found.items() if v[0].kind != "look"}
     return found
+
+
+def overdue(w: World, c: Character) -> bool:
+    """Задача лежит второй такт: пора сдать её или позвать людей, а не переписываться. Ждём людей - не торопим."""
+    return any(w.store.tick - t["tick"] >= 2 and not w.store.value(
+        "SELECT 1 FROM requests WHERE project_id=? AND char=? AND status='open'", t["project_id"], c.id)
+        for t in my_tasks(w, c))
 
 
 def ids(rows: list[dict]) -> list[int]:
@@ -290,7 +301,7 @@ def remember(w, c, a):
         } if c.role != "priest" and
         w.store.value("SELECT count(*) FROM ideas WHERE status='new'") < w.config.world["max_new_ideas"] else None)
 def propose_idea(w, c, a):
-    if twin := w.similar_idea(a["title"], a["customer"], a["pain"], a["solution"]):
+    if twin := w.similar_idea(a["title"], a["customer"], a["pain"], a["solution"], sources=a["source_ids"]):
         raise Refused(f"это почти то же, что «{twin}». Придумай другое или обсуди с автором")
     w.add_idea(c.id, a["title"], a["customer"], a["pain"], a["solution"], a["test"], [i for i in a["source_ids"] if i])
     return "идея на рынке"
@@ -299,12 +310,14 @@ def propose_idea(w, c, a):
 def fresh_ideas(w, c):
     if c.role != "coordinator" or len(led(w, c)) >= w.config.world["max_projects_per_character"]:
         return []
+    if w.store.tick - w.store.get(f"passed:{c.id}", -MARKET_PAUSE) < MARKET_PAUSE:
+        return []
     if w.store.value("SELECT 1 FROM ideas WHERE coordinator=? AND status IN ('picked','analyzed','voting')", c.id):
         return []
     return w.store.all("SELECT * FROM ideas WHERE status='new' ORDER BY id")
 
 
-@action("pick_idea", "free", "взять толковую идею и отдать аналитику",
+@action("pick_idea", "duty", "взять толковую идею и отдать аналитику",
         lambda w, c: {"idea_id": choice(ids(i)), "why": text("чем зацепила")} if (i := fresh_ideas(w, c)) else None)
 def pick_idea(w, c, a):
     idea = w.idea(a["idea_id"], "new")
@@ -313,11 +326,19 @@ def pick_idea(w, c, a):
     return "идея у аналитика"
 
 
+@action("pass_ideas", "duty", "ничего с рынка сейчас не брать",
+        lambda w, c: {"reason": text("чего не хватает этим идеям")} if fresh_ideas(w, c) else None)
+def pass_ideas(w, c, a):
+    w.store.set(f"passed:{c.id}", w.store.tick)
+    w.store.event(c.id, "idea", f"Пока ничего не берёт с рынка: {a['reason']}", place="market")
+    return "хорошо, вернёшься к рынку позже"
+
+
 def my_analyzed(w, c):
     return w.store.all("SELECT * FROM ideas WHERE coordinator=? AND status='analyzed'", c.id)
 
 
-@action("propose_start", "free", "вынести разобранную идею на общее голосование",
+@action("propose_start", "duty", "вынести разобранную идею на общее голосование",
         lambda w, c: {"idea_id": choice(ids(i)), "pitch": text("почему стоит делать, честно о рисках")}
         if (i := my_analyzed(w, c)) else None)
 def propose_start(w, c, a):
@@ -327,7 +348,7 @@ def propose_start(w, c, a):
     return "голосование открыто"
 
 
-@action("drop_idea", "free", "отказаться от идеи после разбора",
+@action("drop_idea", "duty", "отказаться от идеи после разбора",
         lambda w, c: {"idea_id": choice(ids(i)), "reason": text("причина, это опыт для всех")}
         if (i := my_analyzed(w, c)) else None)
 def drop_idea(w, c, a):
@@ -359,7 +380,7 @@ def invite(w, c, a):
     return "приглашения отправлены"
 
 
-@action("create_task", "free", "поставить задачу участнику проекта",
+@action("create_task", "free", "поставить участнику задачу, которую ИИ может сделать сам: текст, расчёт, код, план; разговоры с клиентами, публикации и оплату проси через ask_human",
         lambda w, c: {"project_id": choice(p), "assignee": choice(sorted({m for x in p for m in w.team(x)})),
                       "title": text("что сделать"), "criteria": text("по чему видно, что готово")}
         if (p := led(w, c)) else None)
@@ -393,7 +414,7 @@ def finish_task(w, c, a):
     return "отправлено на проверку"
 
 
-@action("ask_human", "free", "попросить людей о том, чего ИИ сам не может",
+@action("ask_human", "free", "попросить людей: поговорить с клиентом, опубликовать, оплатить, завести аккаунт. Обещание «я поищу» без этой просьбы ничего не меняет",
         lambda w, c: {"project_id": choice(p), "kind": choice(REQUEST_KINDS), "what": text("что нужно сделать, по шагам"),
                       "why": text("зачем"), "cost": text("сколько стоит денег и времени"),
                       "without": text("что будет, если не сделать")}

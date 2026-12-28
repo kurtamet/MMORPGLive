@@ -21,7 +21,7 @@ RULES = """Ты живёшь в городе, где ИИ-жители созд�
 Обязанности выполняешь всегда. В остальное время ты свободен: работай, спорь, болтай, гуляй, молчи, не соглашайся.
 Соглашаться из вежливости не нужно: здесь ценят своё мнение. Пиши по-русски, коротко и живо.
 
-За один ответ ты делаешь одно действие: JSON с полями thought (что думаешь) и do (само действие)."""
+За один ответ ты делаешь одно действие: JSON с полями thought (что думаешь) и do (само действие). Внутри текста ставь только кавычки «ёлочки»: обычные обрывают ответ."""
 
 
 def system(w: World, c: Character) -> str:
@@ -93,7 +93,7 @@ def situation(w: World, c: Character) -> tuple[str, list[int]]:
     if letters:
         parts.append("Пришло тебе:\n" + "\n".join(f"- {w.name(x['sender'])}: {x['text'][:1500]}" for x in letters))
     if tasks := my_tasks(w, c):
-        parts.append("Твои задачи:\n" + "\n".join(
+        parts.append("Твои задачи. Сделай и сдай; нужен живой человек - сразу проси через ask_human; мелочи решай сам, не переспрашивай:\n" + "\n".join(
             f"- task_id={t['id']}, project_id={t['project_id']}: {t['title']}. Готово, когда: {t['criteria']}"
             + (f" ВЕРНУЛИ: {t['review']}" if t["review"] else "") for t in tasks))
     projects = w.projects_of(c.id)

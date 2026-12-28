@@ -56,14 +56,16 @@ class World:
             s.event(author, "idea", f"Новая идея: {title}", place="market", idea_id=idea)
         return idea
 
-    def similar_idea(self, *texts: str) -> str | None:
-        """Название живой идеи, которая почти повторяет эту: сравниваем основы слов."""
+    def similar_idea(self, *texts: str, sources=()) -> str | None:
+        """Название живой идеи, которая почти повторяет эту: тот же источник или те же слова."""
         def stems(*parts):
             return {x[:5] for x in re.findall(r"\w{4,}", " ".join(parts).lower())}
         mine = stems(*texts)
         for i in self.store.all("SELECT * FROM ideas WHERE status NOT IN ('rejected','archived')"):
+            if {x for x in sources if x} & set(loads(i["sources"], [])):
+                return i["title"]
             other = stems(i["title"], i["customer"], i["pain"], i["solution"])
-            if mine and other and len(mine & other) / min(len(mine), len(other)) > 0.6:
+            if mine and other and len(mine & other) / min(len(mine), len(other)) > 0.5:
                 return i["title"]
         return None
 
