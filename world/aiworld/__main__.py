@@ -72,7 +72,7 @@ def check(config, args) -> int:
             print(f"лента {feed}: материалов {len(outside.read_feed(feed))}")
         except (OSError, ValueError, SyntaxError) as e:
             print(f"лента {feed}: не читается ({e}); если так каждый раз, замените её в profile.toml")
-    print("поиск: " + (config.search.get("url") or "не настроен, персонажи видят только ленты"))
+    print("поиск: " + (config.search.get("url") or "Hacker News и GitHub; для всего интернета укажите свой SearXNG"))
     if config.sandbox.get("enabled"):
         if outside.docker_ready():
             pulled = subprocess.run(["docker", "pull", "-q", config.sandbox["image"]], capture_output=True, text=True)

@@ -50,11 +50,32 @@ def available(w: World, c: Character, last: bool = False) -> dict[str, tuple[Act
             found[a.name] = (a, params)
     if any(a.kind == "duty" for a, _ in found.values()):
         found = {n: v for n, v in found.items() if v[0].kind != "free"}
+    elif only := focus(w, c):
+        found = {n: v for n, v in found.items() if v[0].kind != "free" or n in only}
     elif overdue(w, c):
         found = {n: v for n, v in found.items() if v[0].kind != "free" or n in WORK}
     if last:
         found = {n: v for n, v in found.items() if v[0].kind != "look"}
     return found
+
+
+def focus(w: World, c: Character) -> set[str] | None:
+    """Что координатору делать, если его проект стоит. Как именно - решает он сам."""
+    s = w.store
+    for pid in led(w, c):
+        if s.value("SELECT 1 FROM requests WHERE project_id=? AND status='open'", pid):
+            continue  # ждём людей
+        if len(w.team(pid)) == 1 and not w.team(pid, "invited") and outsiders(w, [pid]):
+            return {"invite", "propose_close"}
+        stage = w.project(pid)["stage"]
+        done = s.value("SELECT count(*) FROM tasks WHERE project_id=? AND stage=? AND status='done'", pid, stage)
+        since = s.value("SELECT max(tick) FROM requests WHERE project_id=?", pid)
+        if done >= 2 and not w.stage_ready(w.project(pid)) and (since is None or s.tick - since > 10):
+            return {"ask_human", "propose_close"}
+        if len(w.team(pid)) > 1 and not s.value(
+                "SELECT 1 FROM tasks WHERE project_id=? AND status IN ('todo','review')", pid):
+            return {"create_task", "ask_human", "propose_stage", "propose_close"}
+    return None
 
 
 def overdue(w: World, c: Character) -> bool:
@@ -87,6 +108,26 @@ def vote(w, c, a):
     m = w.store.one("SELECT * FROM motions WHERE id=?", a["motion_id"])
     w.store.add("ballots", motion_id=m["id"], round=m["round"], char=c.id, choice=a["choice"], reason=a["reason"])
     return "голос принят"
+
+
+def letters(w, c):
+    return w.store.all("SELECT l.* FROM letters l JOIN inbox i ON i.letter_id=l.id WHERE i.char=? AND NOT EXISTS "
+                       "(SELECT 1 FROM replies r WHERE r.letter_id=l.id AND r.char=?) ORDER BY l.id", c.id, c.id)
+
+
+@action("reply_human", "duty", "ответить человеку на письмо; если не знаешь, сначала поищи",
+        lambda w, c: {"letter_id": choice(ids(x)), "useful": flag("есть что сказать по делу; если письмо всем и добавить нечего - false"),
+                      "text": text("ответ по существу; чего не знаешь - так и скажи")} if (x := letters(w, c)) else None)
+def reply_human(w, c, a):
+    letter = next((x for x in letters(w, c) if x["id"] == a["letter_id"]), None)
+    if not letter:
+        raise Refused("на это письмо отвечать уже не нужно")
+    if not a["useful"] and letter["target"] != "all":
+        raise Refused("письмо лично тебе, ответь хотя бы «не знаю»")
+    w.store.add("replies", letter_id=letter["id"], char=c.id, text=a["text"] if a["useful"] else "", tick=w.store.tick)
+    if a["useful"]:
+        w.store.event(c.id, "reply", f"Отвечает человеку: {a['text']}")
+    return "ответ отправлен"
 
 
 def invites(w, c):
@@ -149,6 +190,7 @@ def to_analyze(w, c):
         lambda w, c: {
             "idea_id": choice(ids(i)),
             **{k: number(v) for k, v in economy.INPUTS.items()},
+            "rivals": text("кто уже решает это и почём: названия и source_id из поиска; не нашёл - так и скажи"),
             "basis": text("откуда числа: что из источников, что предположение"),
             "risk": text("допущение, от которого зависит всё, и самый дешёвый способ его проверить"),
             "verdict": choice(["стоит пробовать", "нужно доработать", "не стоит"]),
@@ -157,12 +199,14 @@ def to_analyze(w, c):
 def analyze(w, c, a):
     s = w.store
     idea = w.idea(a["idea_id"], "picked")
+    if s.get(f"searched:{c.id}", -10) < s.tick - 1:
+        raise Refused("сначала поищи аналоги действием search, потом оценивай")
     inputs = {k: a[k] for k in economy.INPUTS}
     try:
         result = economy.calculate(inputs)
     except ValueError as e:
         raise Refused(str(e)) from e
-    s.add("analyses", idea_id=idea["id"], author=c.id, verdict=a["verdict"], summary=a["summary"], risk=a["risk"],
+    s.add("analyses", idea_id=idea["id"], author=c.id, verdict=a["verdict"], summary=a["summary"], risk=a["risk"], rivals=a["rivals"],
           basis=a["basis"], inputs=inputs, result=result, tick=s.tick)
     s.run("UPDATE ideas SET status='analyzed' WHERE id=?", idea["id"])
     s.event(c.id, "analysis", f"Разбор «{idea['title']}»: {a['verdict']}. {a['summary']}", place="lab", idea_id=idea["id"])
@@ -189,11 +233,12 @@ def read_feeds(w, c, a):
     return show_sources(w, items, a["feed"])
 
 
-@action("search", "look", "поискать в интернете",
-        lambda w, c: {"query": text("запрос, без сведений о проекте и людях")}
-        if w.config.search.get("url") and c.role != "priest" else None)
+@action("search", "look", "поискать аналоги, цены и обсуждения в интернете",
+        lambda w, c: {"query": text("два-четыре слова по-английски о самом продукте, без имён людей")}
+        if c.role != "priest" else None)
 def search(w, c, a):
-    return show_sources(w, outside.search(w.config.search["url"], a["query"][:200]), "поиск")
+    w.store.set(f"searched:{c.id}", w.store.tick)  # и неудачная попытка считается: сеть не должна остановить мир
+    return show_sources(w, outside.search(w.config.search.get("url"), a["query"][:200]), "поиск")
 
 
 def show_sources(w, items, feed):

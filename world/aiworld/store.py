@@ -22,6 +22,8 @@ CREATE TRIGGER IF NOT EXISTS memory_ai AFTER INSERT ON memory BEGIN
   INSERT INTO memory_fts(rowid, text) VALUES (new.id, new.text); END;
 CREATE TABLE IF NOT EXISTS inbox(
   id INTEGER PRIMARY KEY, char TEXT, sender TEXT, tick INTEGER, text TEXT, seen INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS letters(id INTEGER PRIMARY KEY, target TEXT, text TEXT, tick INTEGER);
+CREATE TABLE IF NOT EXISTS replies(letter_id INTEGER, char TEXT, text TEXT, tick INTEGER, PRIMARY KEY(letter_id, char));
 CREATE TABLE IF NOT EXISTS sources(
   id INTEGER PRIMARY KEY, url TEXT UNIQUE, title TEXT, summary TEXT, feed TEXT, tick INTEGER);
 CREATE TABLE IF NOT EXISTS ideas(
@@ -62,6 +64,9 @@ CREATE TABLE IF NOT EXISTS dataset(
   id INTEGER PRIMARY KEY, char TEXT, source TEXT, messages TEXT, status TEXT DEFAULT 'candidate', tick INTEGER);
 """
 
+# Столбцы, появившиеся после первого запуска: мир на ноутбуке уже живёт, его база обновляется на месте.
+ADDED = {"inbox": {"letter_id": "INTEGER"}, "analyses": {"rivals": "TEXT"}}
+
 
 def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -75,6 +80,11 @@ class Store:
         self.path = path
         self._local = threading.local()
         self.db.executescript(SCHEMA)
+        for table, columns in ADDED.items():
+            have = {r["name"] for r in self.all(f"PRAGMA table_info({table})")}
+            for name, kind in columns.items():
+                if name not in have:
+                    self.run(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
 
     @property
     def db(self) -> sqlite3.Connection:
@@ -137,8 +147,8 @@ class Store:
         return self.add("events", tick=self.tick, at=now(), actor=actor, kind=kind, text=text,
                         place=place, idea_id=idea_id, project_id=project_id)
 
-    def send(self, char: str, sender: str, text: str) -> None:
-        self.add("inbox", char=char, sender=sender, tick=self.tick, text=text)
+    def send(self, char: str, sender: str, text: str, letter_id: int | None = None) -> None:
+        self.add("inbox", char=char, sender=sender, tick=self.tick, text=text, letter_id=letter_id)
 
     def remember(self, char: str, text: str, project_id: int | None = None) -> None:
         self.add("memory", char=char, tick=self.tick, project_id=project_id, text=text)

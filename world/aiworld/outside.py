@@ -107,6 +107,38 @@ def read_feed(url: str) -> list[dict]:
 
 
 def search(base: str, query: str) -> list[dict]:
+    """Свой SearXNG, если настроен. Иначе Hacker News и GitHub: ключ не нужен, а продукты-аналоги там видны."""
+    return search_web(base, query) if base else search_open(query)
+
+
+def search_open(query: str) -> list[dict]:
+    found, errors = [], []
+    places = [
+        ("https://hn.algolia.com/api/v1/search?" + urllib.parse.urlencode({"query": query, "tags": "story", "hitsPerPage": 6}), _hn),
+        ("https://api.github.com/search/repositories?" + urllib.parse.urlencode({"q": query, "per_page": 5}), _github),
+    ]
+    for url, read in places:
+        try:
+            found += read(json.loads(fetch(url, trusted=True)))
+        except (OSError, ValueError) as e:
+            errors.append(e)
+    if len(errors) == len(places):
+        raise errors[0]
+    return found
+
+
+def _hn(data: dict) -> list[dict]:
+    return [{"title": h.get("title") or "", "url": h.get("url") or f"https://news.ycombinator.com/item?id={h['objectID']}",
+             "summary": f"Hacker News, {h.get('points') or 0} баллов, комментариев {h.get('num_comments') or 0}, {str(h.get('created_at'))[:10]}"}
+            for h in data.get("hits", []) if h.get("title")]
+
+
+def _github(data: dict) -> list[dict]:
+    return [{"title": r["full_name"], "url": r["html_url"],
+             "summary": f"GitHub, звёзд {r['stargazers_count']}. {(r.get('description') or '')[:400]}"} for r in data.get("items", [])]
+
+
+def search_web(base: str, query: str) -> list[dict]:
     url = base.rstrip("/") + "/search?" + urllib.parse.urlencode({"q": query, "format": "json"})
     results = json.loads(fetch(url, trusted=True)).get("results", [])[:8]
     return [{"title": r.get("title") or r["url"], "url": r["url"], "summary": (r.get("content") or "")[:600]}

@@ -203,7 +203,7 @@ class Engine:
         known = s.all("SELECT * FROM lessons WHERE status='active' ORDER BY id DESC LIMIT 40")
         prompt = ("События мира:\n" + "\n".join(f"[{e['id']}] такт {e['tick']}, {w.name(e['actor'])}, {e['kind']}: {e['text'][:400]}" for e in rows)
                   + "\n\nУже записано:\n" + ("\n".join(f"- {x['title']}: {x['result']}" for x in known) or "ничего")
-                  + "\n\nЗапиши новый опыт карточками, не больше трёх. Нового нет - пустой список.")
+                  + "\n\nЗапиши от одной до трёх карточек: что люди и жители решили и почему, что застряло, что повторяется. Слабый вывод тоже нужен, только назови его наблюдением.")
         card = obj({"title": text("вывод одной фразой"), "situation": text("какая была ситуация"),
                     "action": text("что сделали"), "result": text("что вышло и насколько этому можно верить"),
                     "evidence": many([e["id"] for e in rows], "номера событий, которые это подтверждают")})
@@ -211,7 +211,7 @@ class Engine:
         limit = self.config.models[c.model].get("prompt_chars", 48000)
         messages = [{"role": "system", "content": system}, {"role": "user", "content": prompts.clip(prompt, limit - len(system))}]
         try:
-            data, _ = self.ask(c, messages, obj({"lessons": {"type": "array", "items": card, "description": "карточки"}}))
+            data, _ = self.ask(c, messages, obj({"lessons": {"type": "array", "items": card, "minItems": 1, "maxItems": 3, "description": "карточки"}}))
         except BadAnswer as e:
             s.event(c.id, "error", f"Не удалось понять ответ модели: {str(e)[:300]}")
             return

@@ -33,7 +33,7 @@ max_tokens = 2500
 timeout = 900
 prompt_chars = 24000          # предел контекста в символах; на мощной машине 48000 и больше
 # api_key_env = "MODEL_API_KEY"               # имя переменной окружения с ключом
-extra = { chat_template_kwargs = { enable_thinking = false } }
+extra = { reasoning_format = "none", chat_template_kwargs = { enable_thinking = false } }
 
 # Вторая модель, чтобы голоса и проверки не были эхом одной и той же:
 # [models.second]
@@ -41,7 +41,7 @@ extra = { chat_template_kwargs = { enable_thinking = false } }
 # ...и model = "second" в profile.toml нужного персонажа
 
 [search]
-# Адрес своего SearXNG (с включённым форматом json). Пусто - поиска нет, остаются ленты.
+# Адрес своего SearXNG (с включённым форматом json). Пусто - ищем на Hacker News и GitHub.
 url = ""
 
 [sandbox]

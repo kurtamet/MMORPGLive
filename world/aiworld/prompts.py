@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from . import economy
 from .actions import files, my_tasks, reviews, to_analyze
+from .actions import letters as letters_to_answer
 from .config import Character
 from .rules import HUMAN, PLACES, World, loads
 
@@ -39,14 +40,17 @@ def idea_text(w: World, idea: dict, full: bool = True) -> str:
         if src := w.store.one("SELECT * FROM sources WHERE id=?", sid):
             text += f"\n  Источник (source_id={sid}): {src['title']}"
     if an := w.store.one("SELECT * FROM analyses WHERE idea_id=? ORDER BY id DESC LIMIT 1", idea["id"]):
-        text += (f"\n  Разбор ({w.name(an['author'])}): {an['verdict']}. {an['summary']}\n  Главный риск: {an['risk']}"
+        text += (f"\n  Разбор ({w.name(an['author'])}): {an['verdict']}. {an['summary']}\n  Аналоги: {an['rivals'] or 'не искали'}\n  Главный риск: {an['risk']}"
                  f"\n  Откуда числа: {an['basis']}\n  {economy.explain(loads(an['result'], {}))}")
     return text
 
 
 def motion_text(w: World, m: dict) -> str:
     text = (f"Голосование (motion_id={m['id']}). Вопрос: {m['title']}?\n  yes - да, сделать это; no - нет, не делать."
-            f"\n  Предлагает {w.name(m['author'])}: {m['reason']}")
+            f""
+            + ("\n  Запустить - значит начать с этапа «Боль»: проверить спрос разговорами. Код и деньги потом, закрыть можно в любой момент."
+               if m["kind"] == "start" else "")
+            + f"\n  Предлагает {w.name(m['author'])}: {m['reason']}")
     if m["idea_id"]:
         text += "\n" + idea_text(w, w.idea(m["idea_id"]))
     if m["round"] == 2:
@@ -86,10 +90,12 @@ def situation(w: World, c: Character) -> tuple[str, list[int]]:
         parts.append("ЖДУТ ТВОЕГО ГОЛОСА. Каждое голосование - об одном вопросе, выбирать между идеями не нужно:\n" + "\n".join(motion_text(w, m) for m in ballots))
     for t in reviews(w, c):
         parts.append(f"НА ТВОЕЙ ПРОВЕРКЕ, task_id={t['id']}: {t['title']}\n  Критерии: {t['criteria']}\n  Сдано: {t['result']}")
+    if waiting := letters_to_answer(w, c):
+        parts.append("ЧЕЛОВЕК НАПИСАЛ, ОТВЕТЬ:\n" + "\n".join(f"- letter_id={x['id']}: {x['text'][:1500]}" for x in waiting))
     if picked := to_analyze(w, c):
         parts.append("ЖДУТ ТВОЕГО РАЗБОРА:\n" + "\n".join(idea_text(w, i) for i in picked[:3]))
 
-    letters = s.all("SELECT * FROM inbox WHERE char=? AND seen=0 ORDER BY sender!=?, id LIMIT 12", c.id, HUMAN)
+    letters = s.all("SELECT * FROM inbox WHERE char=? AND seen=0 AND letter_id IS NULL ORDER BY sender!=?, id LIMIT 12", c.id, HUMAN)
     if letters:
         parts.append("Пришло тебе:\n" + "\n".join(f"- {w.name(x['sender'])}: {x['text'][:1500]}" for x in letters))
     if tasks := my_tasks(w, c):
@@ -106,7 +112,10 @@ def situation(w: World, c: Character) -> tuple[str, list[int]]:
             parts.append("Рынок идей:\n" + "\n".join(idea_text(w, i, full=c.role == "coordinator") for i in new))
         if mine := s.all("SELECT * FROM ideas WHERE coordinator=? AND status IN ('picked','analyzed','voting')", c.id):
             parts.append("Идеи, которые ты ведёшь:\n" + "\n".join(f"({i['status']}) " + idea_text(w, i) for i in mine))
-        if c.role in ("ideas", "coordinator"):
+        if c.role in ("ideas", "coordinator", "analyst"):
+            if words := s.all("SELECT text FROM events WHERE actor=? AND kind IN ('idea','motion') AND text LIKE '%тклонен%' "
+                              "ORDER BY id DESC LIMIT 12", HUMAN):
+                parts.append("Что отклонил человек, это его вкус и опыт, учитывай:\n" + "\n".join(f"- {x['text'][:250]}" for x in words))
             if old := s.all("SELECT title, reason FROM ideas WHERE status='rejected' ORDER BY id DESC LIMIT 6"):
                 parts.append("Недавно отвергнуто:\n" + "\n".join(f"- {i['title']}: {i['reason']}" for i in old))
         if lessons := s.all("SELECT * FROM lessons WHERE status='active' ORDER BY id DESC LIMIT 5"):

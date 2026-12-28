@@ -351,8 +351,9 @@ class World:
                 targets = list(self.config.characters) if to == "all" else [to]
                 if any(t not in self.config.characters for t in targets):
                     raise Refused("нет такого персонажа")
+                letter = s.add("letters", target=to, text=text, tick=s.tick)
                 for t in targets:
-                    s.send(t, HUMAN, text)
+                    s.send(t, HUMAN, text, letter)
                 s.event(HUMAN, "human", f"Письмо для {'всех' if to == 'all' else self.name(to)}: {text}")
             elif command == "lesson_drop":
                 s.run("UPDATE lessons SET status='dropped' WHERE id=?", num("id"))

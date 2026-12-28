@@ -63,4 +63,4 @@ cd world
 | `aiworld/outside.py` | ленты, поиск, песочница для кода |
 | `aiworld/web.py`, `static/` | пульт |
 
-Зависимостей нет, только Python 3.11+. Тесты: `python3 -m unittest discover -s tests`. Код жителей запускается только в Docker без сети; без Docker они его пишут, но не запускают. Поиск в интернете включается адресом своего SearXNG в `config.toml`, без него доступны только ленты.
+Зависимостей нет, только Python 3.11+. Тесты: `python3 -m unittest discover -s tests`. Код жителей запускается только в Docker без сети; без Docker они его пишут, но не запускают. Аналоги жители ищут на Hacker News и GitHub, для поиска по всему интернету укажите в `config.toml` адрес своего SearXNG.

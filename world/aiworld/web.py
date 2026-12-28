@@ -59,6 +59,8 @@ def state(w: World) -> dict:
         "events": s.all("SELECT * FROM events ORDER BY id DESC LIMIT 120"),
         "ideas": ideas, "motions": motions, "projects": projects,
         "requests": s.all("SELECT * FROM requests ORDER BY status='open' DESC, id DESC LIMIT 40"),
+        "letters": [{**x, "replies": s.all("SELECT char, text FROM replies WHERE letter_id=? AND text!='' ORDER BY rowid", x["id"])}
+                    for x in s.all("SELECT * FROM letters ORDER BY id DESC LIMIT 10")],
         "lessons": s.all("SELECT * FROM lessons WHERE status='active' ORDER BY id DESC LIMIT 60"),
         "examples": [{"id": x["id"], "char": x["char"], "source": x["source"], "answer": loads(x["messages"], [{}])[-1].get("content", "")}
                      for x in s.all("SELECT * FROM dataset WHERE status='candidate' ORDER BY id DESC LIMIT 20")],

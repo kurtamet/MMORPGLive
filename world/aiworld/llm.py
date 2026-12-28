@@ -96,6 +96,10 @@ class Client:
         except (KeyError, IndexError, TypeError) as e:
             raise BadAnswer(f"непонятный ответ сервера: {str(data)[:300]}") from e
         usage = data.get("usage") or {}
+        if not text.strip():  # часть серверов кладёт ответ в поле для рассуждений
+            text = choice["message"].get("reasoning_content") or ""
+        if text.strip() and not text.lstrip().startswith("{") and "{" in text:
+            text = text[text.index("{"):]
         answer = Answer(text, time.monotonic() - started, usage.get("prompt_tokens") or 0, usage.get("completion_tokens") or 0)
         if choice.get("finish_reason") == "length":
             raise BadAnswer("ответ оборван по длине, пиши короче", answer)

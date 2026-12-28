@@ -80,7 +80,7 @@ function ideaView(i) {
   const live = ['new', 'picked', 'analyzed', 'voting'].includes(i.status);
   return item(i.title, p(`${who(i.author)}, ${IDEA[i.status]}` + (i.coordinator ? `, ведёт ${who(i.coordinator)}` : ''), 'dim'),
     rows([['Клиент', i.customer], ['Боль', i.pain], ['Решение', i.solution], ['Проверка', i.test], ['Причина', i.reason]]),
-    a && more('idea' + i.id, `Разбор: ${a.verdict}`, rows([['Вывод', a.summary], ['Главный риск', a.risk], ['Откуда числа', a.basis],
+    a && more('idea' + i.id, `Разбор: ${a.verdict}`, rows([['Вывод', a.summary], ['Аналоги', a.rivals], ['Главный риск', a.risk], ['Откуда числа', a.basis],
       ['Базовый расчёт', money(a.result.base)], ['Если хуже', money(a.result.worse)]])),
     i.sources.length > 0 && more('src' + i.id, 'Откуда идея', h('ul', {}, i.sources.map(s =>
       h('li', {}, h('a', { href: s.url, target: '_blank', rel: 'noreferrer noopener', textContent: s.title }))))),
@@ -140,6 +140,8 @@ const TABS = {
     const list = [];
     if (requests.length) list.push(h('h2', { textContent: 'Просят о помощи' }), ...requests.map(requestView));
     if (motions.length) list.push(h('h2', { textContent: 'Голосуют сейчас' }), p('Можно не вмешиваться, жители решат сами.', 'dim'), ...motions.map(motionView));
+    if (state.letters.length) list.push(h('h2', { textContent: 'Ваши письма' }), ...state.letters.map(l => item(l.text, p(`${l.target === 'all' ? 'Всем' : who(l.target)}, такт ${l.tick}`, 'dim'),
+      l.replies.length ? h('div', {}, l.replies.map(r => p(`${who(r.char)}: ${r.text}`))) : p('Ответов пока нет, жители отвечают в свой ход.', 'dim'))));
     return list.length ? list : [empty('Сейчас от вас ничего не нужно. Можно посмотреть идеи и запустить понравившуюся.')];
   }],
   ideas: ['Идеи', () => [actions(btn('Предложить свою', newIdea)), ...(state.ideas.length ? state.ideas.map(ideaView) : [empty('Рынок пока пуст.')])]],

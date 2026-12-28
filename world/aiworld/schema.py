@@ -21,8 +21,8 @@ def choice(options, hint: str = "") -> dict:
     return {"enum": list(options), "description": hint}
 
 
-def many(options, hint: str = "") -> dict:
-    return {"type": "array", "items": {"enum": list(options)}, "description": hint}
+def many(options, hint: str = "", limit: int = 8) -> dict:
+    return {"type": "array", "items": {"enum": list(options)}, "maxItems": limit, "description": hint}
 
 
 def flag(hint: str) -> dict:
@@ -35,7 +35,7 @@ def obj(properties: dict) -> dict:
 
 def turn_schema(actions: dict[str, dict]) -> dict:
     options = [obj({"action": {"const": name}, **params}) for name, params in actions.items()]
-    return obj({"thought": text("что ты думаешь, одно-два предложения"), "do": {"anyOf": options}})
+    return obj({"thought": text("что ты думаешь, одно короткое предложение", limit=300), "do": {"anyOf": options}})
 
 
 def check(value, spec: dict, path: str = "") -> None:
@@ -63,6 +63,8 @@ def check(value, spec: dict, path: str = "") -> None:
     elif spec["type"] == "array":
         if not isinstance(value, list):
             raise ValueError(f"{where}: нужен список")
+        if not spec.get("minItems", 0) <= len(value) <= spec.get("maxItems", len(value)):
+            raise ValueError(f"{where}: в списке должно быть от {spec.get('minItems', 0)} до {spec.get('maxItems', 'любого числа')}")
         for i, item in enumerate(value):
             check(item, spec["items"], f"{where}[{i}]")
     elif spec["type"] == "object":
