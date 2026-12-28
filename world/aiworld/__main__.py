@@ -6,7 +6,9 @@ import json
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from . import config as configs
 from . import outside, web
@@ -19,7 +21,7 @@ from .store import Store
 def run(config, args) -> int:
     engine = Engine(config, demo=args.demo)
     if not args.demo and config.sandbox.get("enabled") and not engine.world.sandbox:
-        print("Docker не найден: персонажи пишут код, но запускать его не могут")
+        print("Docker не запущен или не установлен: персонажи пишут код, но выполнять его не могут")
     server = None
     if not args.no_web:
         host, port = args.host or config.web["host"], args.port or config.web["port"]
@@ -60,18 +62,23 @@ def check(config, args) -> int:
         except (ModelDown, BadAnswer, ValueError, KeyError, TypeError) as e:
             good = False
             print(f"  НЕ РАБОТАЕТ: {e}")
+    asked = set()
     for feed in sorted({f for c in config.characters.values() for f in c.feeds}):
+        host = urlsplit(feed).hostname
+        if host in asked:
+            time.sleep(5)  # Reddit и другие отказывают, если спрашивать подряд
+        asked.add(host)
         try:
             print(f"лента {feed}: материалов {len(outside.read_feed(feed))}")
         except (OSError, ValueError, SyntaxError) as e:
-            print(f"лента {feed}: не читается ({e}), замените её в profile.toml")
+            print(f"лента {feed}: не читается ({e}); если так каждый раз, замените её в profile.toml")
     print("поиск: " + (config.search.get("url") or "не настроен, персонажи видят только ленты"))
     if config.sandbox.get("enabled"):
         if outside.docker_ready():
             pulled = subprocess.run(["docker", "pull", "-q", config.sandbox["image"]], capture_output=True, text=True)
             print("песочница: " + ("готова" if pulled.returncode == 0 else f"образ не скачался: {pulled.stderr.strip()}"))
         else:
-            print("песочница: Docker не найден, код персонажей запускаться не будет")
+            print("песочница: Docker не запущен или не установлен, код персонажей выполняться не будет")
     return 0 if good else 1
 
 
