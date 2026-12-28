@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import math
+import re
 
 
 def text(hint: str, limit: int | None = 700) -> dict:
@@ -52,6 +53,8 @@ def check(value, spec: dict, path: str = "") -> None:
             raise ValueError(f"{where}: нужен непустой текст")
         if "maxLength" in spec and value.endswith(" "):
             raise ValueError(f"{where}: текст обрывается. Внутри текста ставь кавычки «ёлочки», а не \"")
+        if "pattern" in spec and not re.search(spec["pattern"], value):
+            raise ValueError(f"{where}: не по образцу, нужно: {spec['description']}")
         if len(value) > spec.get("maxLength", len(value)):
             raise ValueError(f"{where}: длиннее {spec['maxLength']} знаков, сократи")
     elif spec["type"] == "number":

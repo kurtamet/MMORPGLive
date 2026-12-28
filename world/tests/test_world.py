@@ -123,6 +123,8 @@ class Voting(Case):
 
 
 class Work(Case):
+    NOTHING = {"project_id": 0, "asked": "ничего"}
+
     def test_idea_path(self):
         idea = self.idea()
         self.do("yakor", "pick_idea", idea_id=idea, why="просто")
@@ -150,7 +152,7 @@ class Work(Case):
         p = self.project("zanoza", "payalnik")
         self.do(p["coordinator"], "create_task", project_id=p["id"], assignee="payalnik", title="бот", criteria="работает")
         for _ in range(3):
-            self.do("payalnik", "finish_task", task_id=1, result="готово")
+            self.do("payalnik", "finish_task", task_id=1, result="Готовый результат: проверено на трёх примерах, все сошлись")
             self.do("zanoza", "review", task_id=1, accept=False, comment="падает")
         self.assertEqual(self.s.value("SELECT status FROM tasks"), "stuck")
         self.assertEqual(self.s.value("SELECT kind FROM requests"), "решение")
@@ -236,13 +238,13 @@ class Work(Case):
     def test_human_letter_must_be_answered(self):
         self.w.human("letter", {"to": "all", "text": "аналоги смотрели?"})
         self.assertNotIn("say", available(self.w, self.w.resident("rupor")))
-        self.do("rupor", "reply_human", letter_id=1, useful=False, text="нечего добавить")
-        self.do("schet", "reply_human", letter_id=1, useful=True, text="нашёл два")
+        self.do("rupor", "reply_human", letter_id=1, useful=False, text="нечего добавить", **self.NOTHING)
+        self.do("schet", "reply_human", letter_id=1, useful=True, text="нашёл два", **self.NOTHING)
         self.assertIn("say", available(self.w, self.w.resident("rupor")))
         self.assertEqual(web.state(self.w)["letters"][0]["replies"], [{"char": "schet", "text": "нашёл два"}])
         self.w.human("letter", {"to": "rupor", "text": "а ты?"})
         with self.assertRaises(Refused):
-            self.do("rupor", "reply_human", letter_id=2, useful=False, text="нечего")
+            self.do("rupor", "reply_human", letter_id=2, useful=False, text="нечего", **self.NOTHING)
 
     def test_stalled_project_gets_attention(self):
         p = self.project()
@@ -262,10 +264,14 @@ class Work(Case):
     def test_old_database_is_upgraded(self):
         self.s.run("ALTER TABLE inbox DROP COLUMN letter_id")
         self.s.run("ALTER TABLE analyses DROP COLUMN rivals")
+        self.s.run("ALTER TABLE requests DROP COLUMN taken")
+        self.s.run("ALTER TABLE tasks DROP COLUMN for_human")
         from aiworld.store import Store
         fresh = Store(self.s.path)
         fresh.send("rupor", "x", "y", 1)
         self.assertEqual(fresh.value("SELECT letter_id FROM inbox"), 1)
+        self.assertIsNone(fresh.value("SELECT max(taken) FROM requests"))
+        self.assertIsNone(fresh.value("SELECT max(for_human) FROM tasks"))
 
     def test_human_taste_is_shown(self):
         self.w.human("idea_reject", {"id": self.idea(), "reason": "в здоровье не лезем"})
@@ -291,6 +297,79 @@ class Work(Case):
         with self.assertRaises(ValueError):
             schema.check([], schema.many([1], least=1))
 
+    def test_oracle_gives_advice_and_real_ticks(self):
+        self.s.set("tick", 31)
+        for i in range(6):
+            self.s.event(HUMAN, "human", "я" * 800 + "конец")
+        card = {"situation": "спорили (такт 226, 240), потом такт 30", "action": "а", "result": "б", "evidence": [1],
+                "advice": "В следующий раз сначала спросить клиента, готов ли он платить."}
+        seen = []
+        self.engine.clients["main"].complete = lambda c, m, sch: (seen.append(m), Answer(json.dumps({"lessons": [card]}), 0.0))[1]
+        self.engine.oracle()
+        self.assertIn("конец", seen[0][-1]["content"])
+        lesson = self.s.one("SELECT * FROM lessons")
+        self.assertEqual(lesson["title"], card["advice"][:-1])
+        self.assertEqual(lesson["situation"], "спорили (событие 226, 240), потом такт 30")
+        card["advice"] = "Смена фокуса и приоритетов"
+        self.engine.oracle()
+        self.s.event(HUMAN, "human", "ещё")
+        self.s.set("oracle_event", 0)
+        self.engine.oracle()
+        self.assertEqual(self.s.value("SELECT count(*) FROM lessons"), 1)  # тема без совета не принимается
+
+    def test_promise_is_not_a_result(self):
+        p = self.project("payalnik", "zanoza")
+        self.do(p["coordinator"], "create_task", project_id=p["id"], assignee="payalnik", title="Список лавок", criteria="10 строк")
+        for result in ("готово", "Начинаю составление списка из десяти лавок, скоро пришлю его команде",
+                       "Список собран и лежит в файле shops/list.md, десять строк, все проверены"):
+            with self.assertRaises(Refused):
+                self.do("payalnik", "finish_task", task_id=1, result=result)
+        ACTIONS["write_file"].apply(self.w, self.w.resident("payalnik"), {"project_id": p["id"], "name": "shops/list.md", "content": "1. Лавка"})
+        self.do("payalnik", "finish_task", task_id=1, result="shops/list.md")
+        self.assertIn("shops/list.md", prompts.situation(self.w, self.w.resident("zanoza"))[0].split("НА ТВОЕЙ ПРОВЕРКЕ")[1])
+
+    def test_human_ask_becomes_a_debt(self):
+        p = self.project("zanoza")
+        lead = p["coordinator"]
+        self.w.ask_human(p["id"], lead, "разговор с клиентом", "спросить техлидов", "б", "в", "г")
+        self.assertNotIn("take_answer", available(self.w, self.w.resident(lead)))
+        self.w.human("request", {"id": 1, "answer": "Не много времени. Пришли вопросы, передам", "done": True})
+        options = available(self.w, self.w.resident(lead))
+        self.assertIn("take_answer", options)
+        self.assertNotIn("say", options)
+        self.do(lead, "take_answer", request_id=1, asks_back=True, asked="прислать вопросы для техлидов")
+        task = self.s.one("SELECT * FROM tasks")
+        self.assertEqual((task["assignee"], task["for_human"]), (lead, 1))
+        self.w.human("letter", {"to": lead, "text": "Где вопросы?"})  # повторная просьба вторую задачу не создаёт
+        self.do(lead, "reply_human", letter_id=1, useful=True, text="ещё нет", project_id=p["id"], asked="вопросы для техлидов прислать")
+        self.assertEqual(self.s.value("SELECT count(*) FROM tasks"), 1)
+        questions = "1. Кто проверяет код от ИИ? 2. Сколько минут уходит на одну проверку?"
+        self.do(lead, "finish_task", task_id=1, result=questions)
+        self.assertIn("Не много времени", prompts.situation(self.w, self.w.resident("zanoza"))[0].split("НА ТВОЕЙ ПРОВЕРКЕ")[1])
+        self.do("zanoza", "review", task_id=1, accept=True, comment="есть")
+        self.assertIn(questions, self.s.value("SELECT what FROM requests WHERE status='open'"))
+
+    def test_only_recent_old_answers_are_taken(self):
+        p = self.project()
+        for tick in (1, 28):
+            self.s.add("requests", project_id=p["id"], char=p["coordinator"], what="x", status="done", answer="да", tick=tick)
+        self.s.set("tick", 31)
+        spec = available(self.w, self.w.resident(p["coordinator"]))["take_answer"][1]
+        self.assertEqual(spec["request_id"]["enum"], [2])
+
+    def test_twin_task_refused(self):
+        p = self.project("payalnik")
+        make = lambda title: self.do(p["coordinator"], "create_task", project_id=p["id"], assignee="payalnik", title=title, criteria="есть")
+        make("Составить список техлидов для интервью")
+        with self.assertRaises(Refused):
+            make("Собрать список техлидов для интервью")
+        make("Рассчитать цену подписки для лавки")
+
+    def test_stalled_project_before_new_idea(self):
+        p = self.project()
+        self.idea("Сиделки рядом")
+        self.assertNotIn("pick_idea", available(self.w, self.w.resident(p["coordinator"])))
+
     def test_projects_do_not_mix(self):
         for title in ("AI Workflow Gate", "Expert Validation Gate (EVG)"):
             self.w.start_project(self.w.add_idea("iskra", title, "а", "б", "в", "г"), HUMAN)
@@ -307,7 +386,8 @@ class Work(Case):
         self.assertTrue(self.w.stray(1, "Проверка спроса для Pre-Shipment Compliance Audit (Idea 11)"))
         self.w.human("idea_reject", {"id": 3, "reason": "не нужна"})  # иначе координатор обязан сначала ответить рынку
         self.do("yakor", "create_task", project_id=2, title="Опросник для EVG", **task)
-        self.do("yakor", "create_task", project_id=1, title="Чем AI Workflow Gate отличается от EVG", **task)
+        with self.assertRaises(Refused):  # чужое имя в названии сбивает исполнителя, даже рядом со своим
+            self.do("yakor", "create_task", project_id=1, title="Чем AI Workflow Gate отличается от EVG", **task)
         self.s.run("UPDATE tasks SET project_id=1")
         self.assertIn("НЕ ТУДА", prompts.situation(self.w, self.w.resident("yakor"))[0])
         self.w.human("task_cancel", {"id": 1, "reason": "другой проект"})

@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Callable
 
@@ -17,6 +18,9 @@ from .rules import MAX_ATTEMPTS, PLACES, Refused, World, loads
 from .schema import choice, flag, many, number, text
 
 FEED_PAUSE = 30
+ANSWER_FRESH = 15  # ответы людей, полученные до появления take_answer, разбираем только недавние
+PROMISE = re.compile(r"\W*(я\s+)?(уже\s+)?(начина|начну|приступ|буду\b|сделаю|делаю|составл(ю|яю)\b|подготовлю|готовлю\b|планирую|займусь|собираюсь|работаю)", re.I)
+FILE_NAME = re.compile(r"[\w./-]+\.(?:md|txt|py|html|css|js|csv|json)\b", re.I)
 MARKET_PAUSE = 5  # сколько тактов координатор не смотрит на рынок после отказа
 WORK = {"finish_task", "ask_human", "propose_question"}
 REQUEST_KINDS = ["доступ", "аккаунт", "платёж", "публикация", "разговор с клиентом", "юрист", "решение", "другое"]
@@ -117,7 +121,8 @@ def letters(w, c):
 
 @action("reply_human", "duty", "ответить человеку на письмо; если не знаешь, сначала поищи",
         lambda w, c: {"letter_id": choice(ids(x)), "useful": flag("есть что сказать по делу; если письмо всем и добавить нечего - false"),
-                      "text": text("ответ по существу; только то, что действительно сделано; чего не знаешь - так и скажи")} if (x := letters(w, c)) else None)
+                      "text": text("ответ по существу; только то, что действительно сделано; чего не знаешь - так и скажи"),
+                      **debt_fields(my_projects(w, c))} if (x := letters(w, c)) else None)
 def reply_human(w, c, a):
     letter = next((x for x in letters(w, c) if x["id"] == a["letter_id"]), None)
     if not letter:
@@ -127,7 +132,44 @@ def reply_human(w, c, a):
     w.store.add("replies", letter_id=letter["id"], char=c.id, text=a["text"] if a["useful"] else "", tick=w.store.tick)
     if a["useful"]:
         w.store.event(c.id, "reply", f"Отвечает человеку: {a['text']}")
-    return "ответ отправлен"
+    return "ответ отправлен" + owe(w, c, a["project_id"], a["asked"])
+
+
+def debt_fields(projects: list[int]) -> dict:
+    return {"project_id": choice([0, *projects], "если человек просит что-то составить, прислать или сделать - номер проекта; если не просит - 0"),
+            "asked": text("что именно он просит, его словами; не просит - «ничего»")}
+
+
+def owe(w: World, c: Character, project_id: int, asked: str) -> str:
+    """Просьба человека становится задачей: забыть её нельзя, сдать обещанием тоже."""
+    if not project_id:
+        return ""
+    p = w.project(project_id)
+    if p["status"] != "active" or same_task(w, project_id, asked):
+        return ""
+    w.store.add("tasks", project_id=p["id"], stage=p["stage"], title=f"Человек просит: {asked}", for_human=1, assignee=c.id,
+                criteria="в сдаче сам готовый текст целиком, человек получит именно его", tick=w.store.tick)
+    w.store.event(c.id, "task", f"Берёт просьбу человека: {asked}", project_id=p["id"])
+    return ", просьба человека записана тебе задачей"
+
+
+def answers(w, c):
+    """Ответы людей на твои просьбы, которые ты ещё не разобрал."""
+    return w.store.all(
+        "SELECT r.* FROM requests r JOIN projects p ON p.id=r.project_id JOIN members m ON m.project_id=p.id AND m.char=r.char "
+        "WHERE r.char=? AND m.status='in' AND p.status='active' AND r.status IN ('done','declined') "
+        "AND (r.taken=0 OR (r.taken IS NULL AND r.tick>=?)) ORDER BY r.id", c.id, w.store.tick - ANSWER_FRESH)
+
+
+@action("take_answer", "duty", "разобрать ответ человека на твою просьбу: не просит ли он чего-то от вас",
+        lambda w, c: {"request_id": choice(ids(r)), "asks_back": flag("человек сам просит что-то составить, прислать, уточнить или сделать"),
+                      "asked": text("что именно он просит, его словами; не просит - «ничего»")} if (r := answers(w, c)) else None)
+def take_answer(w, c, a):
+    r = next((r for r in answers(w, c) if r["id"] == a["request_id"]), None)
+    if not r:
+        raise Refused("этот ответ уже разобран")
+    w.store.run("UPDATE requests SET taken=1 WHERE id=?", r["id"])
+    return "ответ разобран" + (owe(w, c, r["project_id"], a["asked"]) if a["asks_back"] else "")
 
 
 def invites(w, c):
@@ -159,7 +201,7 @@ def reviews(w, c):
 
 
 @action("review", "duty", "принять или вернуть сданную задачу по её критериям",
-        lambda w, c: {"task_id": choice(ids(r)), "accept": flag("критерии выполнены"),
+        lambda w, c: {"task_id": choice(ids(r)), "accept": flag("true, только если всё из критериев уже лежит в «Сдано» или в файле; обещание, план сделать и рассказ о работе - false"),
                       "comment": text("что проверено, что не так и как исправить")} if (r := reviews(w, c)) else None)
 def review(w, c, a):
     s = w.store
@@ -170,6 +212,9 @@ def review(w, c, a):
     s.run("UPDATE tasks SET status=?, review=? WHERE id=?", status, a["comment"], t["id"])
     s.event(c.id, "task", f"{'Принято' if a['accept'] else 'Возвращено'}: {t['title']}. {a['comment']}", project_id=t["project_id"])
     s.send(t["assignee"], c.id, f"Задача «{t['title']}» {'принята' if a['accept'] else 'возвращена'}: {a['comment']}")
+    if a["accept"] and t["for_human"]:
+        w.ask_human(t["project_id"], t["assignee"], "другое", f"{t['title'].replace('Человек просит', 'Вы просили', 1)}\n\nГотово:\n{t['result']}",
+                    "это ответ на вашу просьбу", "время прочитать", "проект не узнает, подошло ли")
     if a["accept"]:
         call = s.one("SELECT messages, output FROM calls WHERE id=?", t["call_id"])
         if call:  # принятая работа - кандидат в учебный набор, решает человек
@@ -357,6 +402,8 @@ def fresh_ideas(w, c):
         return []
     if w.store.tick - w.store.get(f"passed:{c.id}", -MARKET_PAUSE) < MARKET_PAUSE:
         return []
+    if focus(w, c):
+        return []  # сначала сдвинь стоящий проект, потом бери новое
     if w.store.value("SELECT 1 FROM ideas WHERE coordinator=? AND status IN ('picked','analyzed','voting')", c.id):
         return []
     return w.store.all("SELECT * FROM ideas WHERE status='new' ORDER BY id")
@@ -432,6 +479,10 @@ def invite(w, c, a):
 def create_task(w, c, a):
     p = w.project(a["project_id"], "active")
     w.assert_own(p["id"], f"{a['title']} {a['criteria']}")
+    if other := w.stray(p["id"], a["title"], strict=True):
+        raise Refused(f"в названии задачи чужой проект «{other}», исполнитель запутается. Назови задачу без него")
+    if twin := same_task(w, p["id"], a["title"]):
+        raise Refused(f"такая задача уже открыта: «{twin['title']}», {w.name(twin['assignee'])}. Поставь другую или отмени ту")
     if a["assignee"] not in w.team(p["id"]):
         raise Refused("этого персонажа нет в команде проекта")
     if w.store.value("SELECT count(*) FROM tasks WHERE project_id=? AND status IN ('todo','review')", p["id"]) >= 12:
@@ -440,6 +491,22 @@ def create_task(w, c, a):
                 assignee=a["assignee"], tick=w.store.tick)
     w.store.event(c.id, "task", f"Задача для {w.name(a['assignee'])}: {a['title']}", project_id=p["id"])
     return "задача поставлена"
+
+
+def stems(line: str) -> set[str]:
+    return {x[:5] for x in re.findall(r"\w{4,}", line.lower())}
+
+
+def same_task(w: World, project_id: int, title: str) -> dict | None:
+    """Открытая задача проекта почти с теми же словами. Название самого проекта не считается."""
+    common = stems(w.project(project_id)["name"] + " человек просит")
+    mine = stems(title) - common
+    for t in w.store.all("SELECT * FROM tasks WHERE project_id=? AND status IN ('todo','review')", project_id):
+        other = stems(t["title"]) - common
+        few = min(len(mine), len(other))
+        if few and (mine == other or few > 2 and len(mine & other) / few > 0.6):
+            return t
+    return None
 
 
 def led_tasks(w, c):
@@ -467,12 +534,21 @@ def my_tasks(w, c):
 
 
 @action("finish_task", "free", "сдать свою задачу на проверку",
-        lambda w, c: {"task_id": choice(ids(t)), "result": text("сам результат или где он лежит; что не проверено - скажи", limit=2000)}
+        lambda w, c: {"task_id": choice(ids(t)), "result": text("сам результат целиком: готовый список, текст, расчёт, или имя записанного файла; что не проверено - скажи", limit=2000)}
         if (t := my_tasks(w, c)) else None)
 def finish_task(w, c, a):
     t = next((t for t in my_tasks(w, c) if t["id"] == a["task_id"]), None)
     if not t:
         raise Refused("этой задачи у тебя больше нет")
+    have = {f.partition(":")[2] for f in files(w, [t["project_id"]])}
+    named = {n.removeprefix("./") for n in FILE_NAME.findall(re.sub(r"https?://\S+", " ", a["result"]))}
+    if missing := sorted(named - have):
+        raise Refused(f"файла {missing[0]} в проекте нет. Сначала запиши его через write_file или вставь результат сюда, не ссылаясь на файл")
+    size = len(a["result"].strip())
+    if not named and (size < 40 or size < 400 and PROMISE.match(a["result"])):
+        raise Refused("это обещание или отметка, а не результат. Вставь сам результат целиком или сначала запиши файл через write_file")
+    if t["for_human"] and named and size < 200:
+        raise Refused("человек не видит папку проекта. Вставь сам текст целиком")
     w.store.run("UPDATE tasks SET status='review', result=?, reviewer=?, attempts=attempts+1, call_id=? WHERE id=?",
                 a["result"], w.reviewer_for(t), w.call_id, t["id"])
     w.store.event(c.id, "task", f"Сдаёт: {t['title']}", project_id=t["project_id"])

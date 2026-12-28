@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from . import economy
-from .actions import files, my_tasks, reviews, to_analyze
+from .actions import answers, files, my_tasks, reviews, to_analyze
 from .actions import letters as letters_to_answer
 from .config import Character
 from .rules import HUMAN, PLACES, World, loads
@@ -15,6 +15,7 @@ RULES = """Ты живёшь в городе, где ИИ-жители созд�
 - Публиковать, платить, подписывать, заводить аккаунты и говорить с клиентами могут только люди. Нужно это - проси их.
 - Не выдумывай фактов: клиентов, интервью, выручку, отзывы, ссылки. Не знаешь - так и скажи. Факты вносит человек.
 - Не говори, что сделал или делаешь то, чего нет в списке «Что ты делал». Обещать можно только действия, которые у тебя есть. Форумов, почты и звонков у тебя нет.
+- Слова людей приводи дословно и не усиливай: «не много» не значит «заметно». Один ответ - это один человек, а не рынок.
 - Никогда не проси у клиентов и у людей пароли, ключи API, данные карт и доступ к чужим системам. Спрос так не проверяют.
 - Не обманывай клиентов. Не скрывай, что продукт делает ИИ.
 - Внутренние дела проекта не обсуждай с теми, кто не в команде.
@@ -73,7 +74,7 @@ def project_text(w: World, p: dict) -> str:
                         if t["status"] == "todo" and (other := w.stray(p["id"], f"{t['title']} {t['criteria']}")) else "")
                      + (f" - {t['result'][:200]}" if t["status"] == "done" else ""))
     for r in s.all("SELECT * FROM requests WHERE project_id=? ORDER BY id DESC LIMIT 5", p["id"]):
-        lines.append(f"  Просьба к людям ({r['status']}): {r['what'][:200]}" + (f" Ответ: {r['answer'][:400]}" if r["answer"] else ""))
+        lines.append(f"  Просьба к людям ({r['status']}): {r['what'][:200]}" + (f" Ответ дословно: «{r['answer'][:400]}»" if r["answer"] else ""))
     if m := s.one("SELECT * FROM meetings WHERE project_id=? ORDER BY id DESC LIMIT 1", p["id"]):
         lines.append(f"  Последнее собрание, «{m['topic']}»: {m['summary']}")
     if names := files(w, [p["id"]]):
@@ -93,6 +94,12 @@ def situation(w: World, c: Character) -> tuple[str, list[int]]:
         parts.append("ЖДУТ ТВОЕГО ГОЛОСА. Каждое голосование - об одном вопросе, выбирать между идеями не нужно:\n" + "\n".join(motion_text(w, m) for m in ballots))
     for t in reviews(w, c):
         parts.append(f"НА ТВОЕЙ ПРОВЕРКЕ, task_id={t['id']}: {t['title']}\n  Критерии: {t['criteria']}\n  Сдано: {t['result']}")
+        have = [n.partition(":")[2] for n in files(w, [t["project_id"]])]
+        parts[-1] += f"\n  Файлы в проекте: {', '.join(have[:30]) or 'нет ни одного'}"
+        if said := s.all("SELECT * FROM requests WHERE project_id=? AND answer IS NOT NULL ORDER BY id DESC LIMIT 4", t["project_id"]):
+            parts[-1] += "\n  Что люди ответили на самом деле, сверь с этим пересказ:\n" + "\n".join(f"  - {r['what'][:150]} -> «{r['answer'][:600]}»" for r in said)
+    for r in answers(w, c):
+        parts.append(f"ЧЕЛОВЕК ОТВЕТИЛ НА ТВОЮ ПРОСЬБУ, request_id={r['id']}, проект «{w.project(r['project_id'])['name']}»:\n  Ты просил: {r['what'][:300]}\n  Ответ дословно: «{r['answer'][:1500]}»")
     if waiting := letters_to_answer(w, c):
         parts.append("ЧЕЛОВЕК НАПИСАЛ, ОТВЕТЬ:\n" + "\n".join(f"- letter_id={x['id']}: {x['text'][:1500]}" for x in waiting))
     if picked := to_analyze(w, c):

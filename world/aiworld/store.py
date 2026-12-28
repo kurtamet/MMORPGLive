@@ -65,7 +65,8 @@ CREATE TABLE IF NOT EXISTS dataset(
 """
 
 # Столбцы, появившиеся после первого запуска: мир на ноутбуке уже живёт, его база обновляется на месте.
-ADDED = {"inbox": {"letter_id": "INTEGER"}, "analyses": {"rivals": "TEXT"}}
+ADDED = {"inbox": {"letter_id": "INTEGER"}, "analyses": {"rivals": "TEXT"},
+         "requests": {"taken": "INTEGER"}, "tasks": {"for_human": "INTEGER"}}
 
 
 def now() -> str:

@@ -118,8 +118,11 @@ class World:
 
     # --- проекты ---
 
-    def stray(self, project_id: int, text: str) -> str | None:
-        """Название другой живой затеи, о которой на самом деле этот текст. Узнаём по имени и по сокращению вроде EVG."""
+    def stray(self, project_id: int, text: str, strict: bool = False) -> str | None:
+        """Название другой живой затеи, о которой на самом деле этот текст. Узнаём по имени и по сокращению вроде EVG.
+
+        strict: чужое имя мешает, даже если рядом стоит своё.
+        """
         def mentioned(name: str) -> bool:
             given = re.search(r"\(([^()\s]{2,10})\)", name)  # «Expert Validation Gate (EVG)»: сокращение уже дано
             name = re.sub(r"\([^()]*\)", " ", name)
@@ -127,7 +130,7 @@ class World:
             start = " ".join(name.lower().split()[:3])  # длинные названия жители сокращают до первых слов
             return start in " ".join(text.lower().split()) or (len(short) > 2 and re.search(rf"\b{re.escape(short)}\b", text) is not None)
         own = self.project(project_id)
-        if mentioned(own["name"]):
+        if not strict and mentioned(own["name"]):
             return None
         others = self.store.all("SELECT title FROM ideas WHERE id!=? AND status NOT IN ('rejected','archived')", own["idea_id"])
         return next((i["title"] for i in others if mentioned(i["title"])), None)
@@ -335,7 +338,7 @@ class World:
                 if not r or r["status"] != "open":
                     raise Refused("эта просьба уже закрыта")
                 answer, done = need("answer"), bool(a.get("done"))
-                s.run("UPDATE requests SET status=?, answer=? WHERE id=?", "done" if done else "declined", answer, r["id"])
+                s.run("UPDATE requests SET status=?, answer=?, taken=0 WHERE id=?", "done" if done else "declined", answer, r["id"])
                 word = "выполнена" if done else "отклонена"
                 s.event(HUMAN, "human", f"Просьба {word}: {r['what']} Ответ: {answer}", project_id=r["project_id"])
                 s.send(r["char"], HUMAN, f"Твоя просьба «{r['what']}» {word}. Ответ: {answer}")
