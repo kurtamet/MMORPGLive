@@ -21,6 +21,10 @@ FEED_PAUSE = 30
 ANSWER_FRESH = 15  # ответы людей, полученные до появления take_answer, разбираем только недавние
 PROMISE = re.compile(r"\W*(я\s+)?(уже\s+)?(начина|начну|приступ|буду\b|сделаю|делаю|составл(ю|яю)\b|подготовлю|готовлю\b|планирую|займусь|собираюсь|работаю)", re.I)
 FILE_NAME = re.compile(r"[\w./-]+\.(?:md|txt|py|html|css|js|csv|json)\b", re.I)
+# Повелительное, «нужен», «можете» или вопрос: без них в словах человека просьбы нет
+ASKING = re.compile(r"\?|\b(при(шли|сылай)|скинь|скидывай|отправь|дай(те)?\b|давай|с?дела(й|ть)|состав(ь|ить|ляй)|(на|пере|о)?пиши|подготов(ь|ить)|собер|найди|поищи|"
+                    r"посмотри|изучи|проверь|уточни|добавь|исправь|переделай|рассчитай|посчитай|сформулируй|предложи|объясни|покажи|расскажи|попробуй|"
+                    r"нуж(ен|на|но|ны)\b|надо\b|жду\b|можешь|можете|прошу|хотелось)", re.I)
 MARKET_PAUSE = 5  # сколько тактов координатор не смотрит на рынок после отказа
 WORK = {"finish_task", "ask_human", "propose_question"}
 REQUEST_KINDS = ["доступ", "аккаунт", "платёж", "публикация", "разговор с клиентом", "юрист", "решение", "другое"]
@@ -132,20 +136,26 @@ def reply_human(w, c, a):
     w.store.add("replies", letter_id=letter["id"], char=c.id, text=a["text"] if a["useful"] else "", tick=w.store.tick)
     if a["useful"]:
         w.store.event(c.id, "reply", f"Отвечает человеку: {a['text']}")
-    return "ответ отправлен" + owe(w, c, a["project_id"], a["asked"])
+    return "ответ отправлен" + owe(w, c, a["project_id"], letter["text"])
 
 
 def debt_fields(projects: list[int]) -> dict:
-    return {"project_id": choice([0, *projects], "если человек просит что-то составить, прислать или сделать - номер проекта; если не просит - 0"),
-            "asked": text("что именно он просит, его словами; не просит - «ничего»")}
+    return {"project_id": choice([0, *projects], "если человек просит что-то составить, прислать или сделать - номер проекта; если не просит - 0")}
 
 
-def owe(w: World, c: Character, project_id: int, asked: str) -> str:
+def owe(w: World, c: Character, project_id: int, said: str) -> str:
     """Просьба человека становится задачей: забыть её нельзя, сдать обещанием тоже."""
     if not project_id:
         return ""
     p = w.project(project_id)
-    if p["status"] != "active" or same_task(w, project_id, asked):
+    # берём слова самого человека: в пересказе жителя просьба появлялась там, где её не было
+    asked = " ".join(x.strip() for x in re.findall(r"[^.!?\n]+[.!?]*", said) if ASKING.search(x))[:500]
+    if not asked:
+        return ". Просьбы в его словах нет, задача не нужна"
+    mine = stems(asked)
+    waiting = w.store.all("SELECT title FROM tasks WHERE project_id=? AND for_human=1 AND status IN ('todo','review')", project_id)
+    if (p["status"] != "active" or same_task(w, project_id, asked, done_since=w.store.tick - 10)
+            or mine and any(mine <= stems(t["title"]) for t in waiting)):  # «где вопросы?» - напоминание, а не новая просьба
         return ""
     w.store.add("tasks", project_id=p["id"], stage=p["stage"], title=f"Человек просит: {asked}", for_human=1, assignee=c.id,
                 criteria="в сдаче сам готовый текст целиком, человек получит именно его", tick=w.store.tick)
@@ -162,14 +172,13 @@ def answers(w, c):
 
 
 @action("take_answer", "duty", "разобрать ответ человека на твою просьбу: не просит ли он чего-то от вас",
-        lambda w, c: {"request_id": choice(ids(r)), "asks_back": flag("человек сам просит что-то составить, прислать, уточнить или сделать"),
-                      "asked": text("что именно он просит, его словами; не просит - «ничего»")} if (r := answers(w, c)) else None)
+        lambda w, c: {"request_id": choice(ids(r)), "asks_back": flag("человек сам просит что-то составить, прислать, уточнить или сделать; только рассказал, что узнал, или согласился - false")} if (r := answers(w, c)) else None)
 def take_answer(w, c, a):
     r = next((r for r in answers(w, c) if r["id"] == a["request_id"]), None)
     if not r:
         raise Refused("этот ответ уже разобран")
     w.store.run("UPDATE requests SET taken=1 WHERE id=?", r["id"])
-    return "ответ разобран" + (owe(w, c, r["project_id"], a["asked"]) if a["asks_back"] else "")
+    return "ответ разобран" + (owe(w, c, r["project_id"], r["answer"]) if a["asks_back"] else "")
 
 
 def invites(w, c):
@@ -497,14 +506,21 @@ def stems(line: str) -> set[str]:
     return {x[:5] for x in re.findall(r"\w{4,}", line.lower())}
 
 
-def same_task(w: World, project_id: int, title: str) -> dict | None:
-    """Открытая задача проекта почти с теми же словами. Название самого проекта не считается."""
+def alike(one: set[str], two: set[str]) -> bool:
+    few = min(len(one), len(two))
+    return bool(few) and (one == two or few > 2 and len(one & two) / few > 0.6)
+
+
+def same_task(w: World, project_id: int, title: str, done_since: int | None = None) -> dict | None:
+    """Открытая задача проекта почти с теми же словами. Название самого проекта не считается.
+
+    done_since: заодно искать среди просьб человека, выполненных с этого такта.
+    """
     common = stems(w.project(project_id)["name"] + " человек просит")
     mine = stems(title) - common
-    for t in w.store.all("SELECT * FROM tasks WHERE project_id=? AND status IN ('todo','review')", project_id):
-        other = stems(t["title"]) - common
-        few = min(len(mine), len(other))
-        if few and (mine == other or few > 2 and len(mine & other) / few > 0.6):
+    for t in w.store.all("SELECT * FROM tasks WHERE project_id=? AND (status IN ('todo','review') "
+                         "OR status='done' AND for_human=1 AND tick>=?)", project_id, w.store.tick + 1 if done_since is None else done_since):
+        if alike(mine, stems(t["title"]) - common):
             return t
     return None
 
@@ -564,6 +580,9 @@ def ask_human(w, c, a):
     w.assert_own(a["project_id"], f"{a['what']} {a['why']}")
     if w.store.value("SELECT count(*) FROM requests WHERE project_id=? AND status='open'", a["project_id"]) >= 5:
         raise Refused("у проекта уже 5 просьб без ответа, дождитесь людей")
+    for r in w.store.all("SELECT * FROM requests WHERE project_id=? AND status='open'", a["project_id"]):
+        if alike(stems(a["what"]), stems(r["what"])):
+            raise Refused(f"почти такая же просьба уже ждёт людей, от {w.name(r['char'])}: «{r['what'][:150]}». Дождись ответа")
     w.ask_human(a["project_id"], c.id, a["kind"], a["what"], a["why"], a["cost"], a["without"])
     return "просьба отправлена, пока ответа нет, занимайся другим"
 

@@ -123,7 +123,7 @@ class Voting(Case):
 
 
 class Work(Case):
-    NOTHING = {"project_id": 0, "asked": "ничего"}
+    NOTHING = {"project_id": 0}
 
     def test_idea_path(self):
         idea = self.idea()
@@ -337,17 +337,42 @@ class Work(Case):
         options = available(self.w, self.w.resident(lead))
         self.assertIn("take_answer", options)
         self.assertNotIn("say", options)
-        self.do(lead, "take_answer", request_id=1, asks_back=True, asked="прислать вопросы для техлидов")
+        self.do(lead, "take_answer", request_id=1, asks_back=True)
         task = self.s.one("SELECT * FROM tasks")
         self.assertEqual((task["assignee"], task["for_human"]), (lead, 1))
         self.w.human("letter", {"to": lead, "text": "Где вопросы?"})  # повторная просьба вторую задачу не создаёт
-        self.do(lead, "reply_human", letter_id=1, useful=True, text="ещё нет", project_id=p["id"], asked="вопросы для техлидов прислать")
+        self.do(lead, "reply_human", letter_id=1, useful=True, text="ещё нет", project_id=p["id"])
         self.assertEqual(self.s.value("SELECT count(*) FROM tasks"), 1)
+        self.assertNotIn("take_answer", available(self.w, self.w.resident(lead)))
         questions = "1. Кто проверяет код от ИИ? 2. Сколько минут уходит на одну проверку?"
         self.do(lead, "finish_task", task_id=1, result=questions)
         self.assertIn("Не много времени", prompts.situation(self.w, self.w.resident("zanoza"))[0].split("НА ТВОЕЙ ПРОВЕРКЕ")[1])
         self.do("zanoza", "review", task_id=1, accept=True, comment="есть")
         self.assertIn(questions, self.s.value("SELECT what FROM requests WHERE status='open'"))
+        self.w.human("letter", {"to": lead, "text": "Пришли вопросы для техлидов"})  # уже сделано, второй раз не нужно
+        self.do(lead, "reply_human", letter_id=2, useful=True, text="они у вас", project_id=p["id"])
+        self.assertEqual(self.s.value("SELECT count(*) FROM tasks"), 1)
+
+    def test_answer_without_ask_makes_no_task(self):
+        p = self.project()
+        lead = p["coordinator"]
+        cases = [("согласен, после общения, проблема есть, ответы передал", 0),
+                 ("Врачи ИИ не используют. Юрист говорит, что он придумывает факты.", 0),
+                 ("Врачи против. Пришлите вопросы для юриста", 1)]
+        for n, (answer, tasks) in enumerate(cases, 1):
+            self.w.ask_human(p["id"], lead, "другое", "а", "б", "в", "г")
+            self.w.human("request", {"id": n, "answer": answer, "done": True})
+            self.do(lead, "take_answer", request_id=n, asks_back=True)
+            self.assertEqual(self.s.value("SELECT count(*) FROM tasks"), tasks, answer)
+        self.assertEqual(self.s.value("SELECT title FROM tasks"), "Человек просит: Пришлите вопросы для юриста")
+
+    def test_twin_request_refused(self):
+        p = self.project("iskra")
+        ask = lambda what: self.do("iskra", "ask_human", project_id=p["id"], kind="разговор с клиентом", what=what, why="б", cost="в", without="г")
+        ask("Поговорить с юристом о проверке документов")
+        with self.assertRaises(Refused):
+            ask("Поговорить с опытным юристом, как идёт проверка документов")
+        ask("Опубликовать объявление в городской группе")
 
     def test_only_recent_old_answers_are_taken(self):
         p = self.project()
