@@ -446,7 +446,7 @@ class ModelClient(unittest.TestCase):
     """Настоящий HTTP: что именно уходит на сервер модели."""
 
     def setUp(self):
-        test, self.got, self.code = self, [], 200
+        test, self.got, self.code, self.stop = self, [], 200, "eos"
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *a): pass
@@ -462,7 +462,12 @@ class ModelClient(unittest.TestCase):
                 self.send([{"id": 0, "path": "lora/a.gguf"}, {"id": 1, "path": "lora/iskra.gguf"}])
 
             def do_POST(self):
-                test.got.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if self.path == "/apply-template":
+                    return self.send({"prompt": "готовый запрос"})
+                test.got.append(body)
+                if self.path == "/completion":
+                    return self.send({"content": "{}", "stop_type": test.stop})
                 self.send({"choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}]})
         self.server = HTTPServer(("127.0.0.1", 0), Handler)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -471,7 +476,7 @@ class ModelClient(unittest.TestCase):
         self.char = configs.load(ROOT).characters["iskra"]
 
     def ask(self, lora_kind, lora):
-        client = Client({"url": f"http://127.0.0.1:{self.server.server_port}/v1", "model": "base", "lora": lora_kind})
+        client = Client({"url": f"http://127.0.0.1:{self.server.server_port}/v1", "model": "base", "server": lora_kind})
         client.complete(dataclasses.replace(self.char, lora=lora), [], {})
         return self.got[-1]
 
@@ -483,10 +488,17 @@ class ModelClient(unittest.TestCase):
         with self.assertRaises(ModelDown):
             self.ask("llamacpp", "нет.gguf")
 
+    def test_llamacpp_schema_from_first_token(self):
+        self.ask("llamacpp", None)
+        self.assertEqual((self.got[-1]["prompt"], self.got[-1]["json_schema"]), ("готовый запрос", {}))
+        self.stop = "limit"
+        with self.assertRaises(BadAnswer):
+            self.ask("llamacpp", None)
+
     def test_overload_means_wait(self):
         self.code = 503
         with self.assertRaises(ModelDown):
-            self.ask("none", None)
+            self.ask("openai", None)
 
 
 if __name__ == "__main__":

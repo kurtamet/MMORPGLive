@@ -48,10 +48,11 @@ class Client:
 
     def body(self, char: Character, messages: list[dict], schema: dict) -> dict:
         s = self.settings
-        body = {
-            "model": s["model"],
+        model = char.lora if char.lora is not None and s.get("server") == "vllm" else s["model"]
+        return {
+            "model": model,
             "messages": messages,
-            "temperature": s.get("temperature", 0.8) if char.temperature is None else char.temperature,
+            "temperature": self.temperature(char),
             "max_tokens": s.get("max_tokens", 4000),
             "response_format": {
                 "type": "json_schema",
@@ -59,14 +60,9 @@ class Client:
             },
             **s.get("extra", {}),
         }
-        kind = s.get("lora", "none")
-        if char.lora is not None and kind == "llamacpp":
-            body["lora"] = [{"id": self.adapter(char.lora), "scale": char.lora_scale}]
-        elif kind == "llamacpp":
-            body["lora"] = []  # без этого сервер применит ко всем адаптеры из командной строки
-        elif char.lora is not None and kind == "vllm":
-            body["model"] = char.lora
-        return body
+
+    def temperature(self, char: Character) -> float:
+        return self.settings.get("temperature", 0.8) if char.temperature is None else char.temperature
 
     def _request(self, url: str, body: dict | None, timeout: float):
         headers = {"Content-Type": "application/json"}
@@ -88,20 +84,41 @@ class Client:
             raise ModelDown(str(e)) from e
 
     def complete(self, char: Character, messages: list[dict], schema: dict) -> Answer:
+        if self.settings.get("server") == "llamacpp":
+            return self.complete_llamacpp(char, messages, schema)
         started = time.monotonic()
         data = self._request(self.base + "/chat/completions", self.body(char, messages, schema), self.settings.get("timeout", 600))
         try:
             choice = data["choices"][0]
-            text = choice["message"]["content"] or ""
-        except (KeyError, IndexError, TypeError) as e:
+            text = choice["message"].get("content") or choice["message"].get("reasoning_content") or ""
+        except (KeyError, IndexError, TypeError, AttributeError) as e:
             raise BadAnswer(f"непонятный ответ сервера: {str(data)[:300]}") from e
         usage = data.get("usage") or {}
-        if not text.strip():  # часть серверов кладёт ответ в поле для рассуждений
-            text = choice["message"].get("reasoning_content") or ""
-        if text.strip() and not text.lstrip().startswith("{") and "{" in text:
-            text = text[text.index("{"):]
-        answer = Answer(text, time.monotonic() - started, usage.get("prompt_tokens") or 0, usage.get("completion_tokens") or 0)
-        if choice.get("finish_reason") == "length":
+        return self.finished(Answer(text, time.monotonic() - started, usage.get("prompt_tokens") or 0,
+                                    usage.get("completion_tokens") or 0), choice.get("finish_reason") == "length")
+
+    def complete_llamacpp(self, char: Character, messages: list[dict], schema: dict) -> Answer:
+        """Через чат llama.cpp Gemma 4 иногда начинает с рассуждений или с ```json, и схема на них не действует.
+
+        Поэтому берём у сервера готовый текст запроса и просим продолжить его: так схема работает с первого знака.
+        """
+        s, root = self.settings, self.base.removesuffix("/v1")
+        started = time.monotonic()
+        prompt = self._request(root + "/apply-template", {"messages": messages, **s.get("extra", {})}, 60)["prompt"]
+        data = self._request(root + "/completion", {
+            "prompt": prompt, "json_schema": schema, "n_predict": s.get("max_tokens", 4000),
+            "temperature": self.temperature(char),
+            # пустой список важен: иначе сервер применит ко всем адаптеры из командной строки
+            "lora": [] if char.lora is None else [{"id": self.adapter(char.lora), "scale": char.lora_scale}],
+        }, s.get("timeout", 600))
+        if "content" not in data:
+            raise BadAnswer(f"непонятный ответ сервера: {str(data)[:300]}")
+        return self.finished(Answer(data["content"], time.monotonic() - started, data.get("tokens_evaluated") or 0,
+                                    data.get("tokens_predicted") or 0), data.get("stop_type") == "limit")
+
+    @staticmethod
+    def finished(answer: Answer, cut: bool) -> Answer:
+        if cut:
             raise BadAnswer("ответ оборван по длине, пиши короче", answer)
         return answer
 

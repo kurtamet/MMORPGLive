@@ -21,19 +21,19 @@ clear_majority = 0.67         # меньше этой доли в первом �
 
 # Настроено под MacBook Air M1 с 16 ГБ, модель запускает start.sh.
 # Модели. Подходит любой сервер с OpenAI-совместимым API.
-# lora = "llamacpp"  адаптер передаётся в каждом запросе по номеру
-# lora = "vllm"      адаптер выбирается именем модели
-# lora = "none"      адаптеры не используются
+# server = "llamacpp"  llama.cpp: адаптер LoRA передаётся в каждом запросе, запускает start.sh
+# server = "vllm"      vLLM: адаптер выбирается именем модели
+# server = "openai"    всё остальное, без адаптеров
 [models.main]
 url = "http://127.0.0.1:8080/v1"
 model = "local"
-lora = "llamacpp"
+server = "llamacpp"
 temperature = 0.8
 max_tokens = 2500
 timeout = 900
 prompt_chars = 24000          # предел контекста в символах; на мощной машине 48000 и больше
 # api_key_env = "MODEL_API_KEY"               # имя переменной окружения с ключом
-extra = { reasoning_format = "none", chat_template_kwargs = { enable_thinking = false } }
+extra = { chat_template_kwargs = { enable_thinking = false } }
 
 # Вторая модель, чтобы голоса и проверки не были эхом одной и той же:
 # [models.second]
