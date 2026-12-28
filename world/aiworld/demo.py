@@ -15,7 +15,7 @@ WEIGHTS = {
     "vote": 50, "reply_human": 50, "search": 20, "answer_invite": 50, "review": 50, "analyze": 50, "propose_start": 30, "pick_idea": 25,
     "invite": 12, "finish_task": 12, "create_task": 6, "write_file": 3, "ask_human": 1, "call_meeting": 2,
     "propose_stage": 30, "propose_idea": 3, "say": 4, "go": 3, "message": 1, "rest": 1, "remember": 1,
-    "propose_close": 0.05, "propose_question": 0.3, "drop_idea": 2,
+    "propose_close": 0.05, "propose_question": 0.3, "drop_idea": 2, "cancel_task": 0.3,
 }
 NUMBERS = {"price": 29, "unit_cost": 4, "visitors": 1500, "conversion": 1.5, "churn": 7, "cac": 35, "fixed": 150, "startup": 400}
 LINES = ["Кто-нибудь видел живого клиента?", "Опять считаем на салфетке.", "Сначала спрос, потом код.",

@@ -43,6 +43,8 @@ if ! curl -sf "http://127.0.0.1:$PORT/health" >/dev/null; then
     SOURCE=(-hf "$MODEL" --no-mmproj); NOTE=" В первый раз она скачивается, это несколько гигабайт."
   fi
   ARGS=("${SOURCE[@]}" --host 127.0.0.1 --port "$PORT" -c "$CONTEXT" -np 1 --cache-ram 1024 --jinja)
+  # без этого Gemma перечитывает весь запрос заново на каждом шаге хода
+  ARGS+=(--swa-full)
   ADAPTERS="$(ls lora/*.gguf 2>/dev/null | paste -sd, - || true)"
   if [ -n "$ADAPTERS" ]; then ARGS+=(--lora "$ADAPTERS" --lora-init-without-apply); fi
   llama-server "${ARGS[@]}" >data/model.log 2>&1 &

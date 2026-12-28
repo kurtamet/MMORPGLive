@@ -196,19 +196,28 @@ class Engine:
     def oracle(self) -> None:
         """Жрец читает события с прошлого раза и записывает выводы, только со ссылками на события."""
         w, s, c = self.world, self.store, self.config.priest
-        since = s.get("oracle_event", 0)
-        rows = s.all("SELECT * FROM events WHERE id>? AND kind NOT IN ('say','go','message','error','file') ORDER BY id LIMIT 120", since)
-        if len(rows) < 5:
+        # пока ни одного вывода не записано, читаем с начала
+        since = s.get("oracle_event", 0) if s.value("SELECT 1 FROM lessons") else 0
+        news = s.all("SELECT * FROM events WHERE id>? AND kind NOT IN ('say','go','message','error','file') ORDER BY id DESC LIMIT 200", since)
+        if len(news) < 5:
             return
-        known = s.all("SELECT * FROM lessons WHERE status='active' ORDER BY id DESC LIMIT 40")
-        prompt = ("События мира:\n" + "\n".join(f"[{e['id']}] такт {e['tick']}, {w.name(e['actor'])}, {e['kind']}: {e['text'][:400]}" for e in rows)
-                  + "\n\nУже записано:\n" + ("\n".join(f"- {x['title']}: {x['result']}" for x in known) or "ничего")
-                  + "\n\nЗапиши от одной до трёх карточек: что люди и жители решили и почему, что застряло, что повторяется. Слабый вывод тоже нужен, только назови его наблюдением.")
-        card = obj({"title": text("вывод одной фразой"), "situation": text("какая была ситуация"),
-                    "action": text("что сделали"), "result": text("что вышло и насколько этому можно верить"),
-                    "evidence": many([e["id"] for e in rows], "номера событий, которые это подтверждают")})
-        system = prompts.system(w, c) + "\n\nСейчас вместо действия пришли JSON с полем lessons."
         limit = self.config.models[c.model].get("prompt_chars", 48000)
+        lines, rows = [], []
+        for e in news:  # от новых к старым, сколько поместится
+            line = f"[{e['id']}] такт {e['tick']}, {w.name(e['actor'])}, {e['kind']}: {e['text'][:300]}"
+            if sum(map(len, lines)) + len(line) > limit // 2:
+                break
+            lines.insert(0, line)
+            rows.insert(0, e)
+        known = s.all("SELECT * FROM lessons WHERE status='active' ORDER BY id DESC LIMIT 40")
+        prompt = ("События мира:\n" + "\n".join(lines)
+                  + "\n\nУже записано:\n" + ("\n".join(f"- {x['title']}: {x['result']}" for x in known) or "ничего")
+                  + "\n\nЗапиши от одной до трёх карточек: что люди и жители решили и почему, что застряло, что повторяется. Нужен не пересказ, а чему это учит: что в следующий раз делать иначе. "
+                    "Слова жителя о собственной работе - не факт, если нет сданной задачи, файла или слов человека. Слабый вывод тоже нужен, только назови его наблюдением.")
+        card = obj({"title": text("совет на будущее одной фразой: что делать или не делать"), "situation": text("какая была ситуация"),
+                    "action": text("что сделали"), "result": text("что вышло и насколько этому можно верить"),
+                    "evidence": many([e["id"] for e in rows], "номера событий, которые это подтверждают", least=1)})
+        system = prompts.system(w, c) + "\n\nСейчас вместо действия пришли JSON с полем lessons."
         messages = [{"role": "system", "content": system}, {"role": "user", "content": prompts.clip(prompt, limit - len(system))}]
         try:
             data, _ = self.ask(c, messages, obj({"lessons": {"type": "array", "items": card, "minItems": 1, "maxItems": 3, "description": "карточки"}}))
@@ -217,9 +226,8 @@ class Engine:
             return
         with s.tx():
             for x in data["lessons"][:3]:
-                if x["evidence"]:
-                    s.add("lessons", **{**x, "evidence": sorted(set(x["evidence"]))}, tick=s.tick)
-                    s.event(c.id, "lesson", f"{x['title']}. {x['result']}", place="temple")
+                s.add("lessons", **{**x, "evidence": sorted(set(x["evidence"]))}, tick=s.tick)
+                s.event(c.id, "lesson", f"{x['title']}. {x['result']}", place="temple")
             s.set("oracle_event", rows[-1]["id"])
 
     # --- такт ---

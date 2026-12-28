@@ -271,6 +271,26 @@ class Work(Case):
         self.w.human("idea_reject", {"id": self.idea(), "reason": "в здоровье не лезем"})
         self.assertIn("в здоровье не лезем", prompts.situation(self.w, self.w.resident("iskra"))[0])
 
+    def test_coordinator_cancels_wrong_task(self):
+        p = self.project("payalnik")
+        self.do(p["coordinator"], "create_task", project_id=p["id"], assignee="payalnik", title="не туда", criteria="х")
+        self.assertNotIn("cancel_task", available(self.w, self.w.resident("payalnik")))
+        self.do(p["coordinator"], "cancel_task", task_id=1, reason="другой проект")
+        self.assertEqual(self.s.value("SELECT status FROM tasks"), "cancelled")
+
+    def test_oracle_catches_up_and_must_cite(self):
+        for i in range(300):
+            self.s.event("schet", "idea", f"событие {i} " + "х" * 300)
+        self.s.set("oracle_event", self.s.value("SELECT max(id) FROM events"))
+        seen = []
+        real = self.engine.clients["main"].complete
+        self.engine.clients["main"].complete = lambda c, m, sch: (seen.append(m[-1]["content"]), real(c, m, sch))[1]
+        self.engine.oracle()
+        self.assertIn("событие 299", seen[0])
+        self.assertTrue(json.loads(self.s.value("SELECT evidence FROM lessons")))
+        with self.assertRaises(ValueError):
+            schema.check([], schema.many([1], least=1))
+
     def test_revote(self):
         p = self.project("rupor")
         self.w.human("project_revote", {"id": p["id"]})
@@ -393,7 +413,7 @@ class Safety(Case):
     def test_no_outward_actions(self):
         """Новое действие, которое выходит наружу, должно быть осознанным решением."""
         self.assertEqual({a.name for a in ACTIONS.values() if a.kind == "look"},
-                         {"read_feeds", "search", "open_source", "recall", "ask_oracle", "write_file", "read_file", "run_code", "remember"})
+                         {"read_feeds", "search", "open_source", "recall", "ask_oracle", "write_file", "read_file", "run_code", "remember", "cancel_task"})
 
     def test_open_search_reads_both_places(self):
         pages = {"hn.algolia.com": {"hits": [{"title": "Show HN", "url": None, "objectID": "1", "points": 5}]},

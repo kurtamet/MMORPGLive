@@ -108,7 +108,10 @@ def read_feed(url: str) -> list[dict]:
 
 def search(base: str, query: str) -> list[dict]:
     """Свой SearXNG, если настроен. Иначе Hacker News и GitHub: ключ не нужен, а продукты-аналоги там видны."""
-    return search_web(base, query) if base else search_open(query)
+    if base:
+        return search_web(base, query)
+    # там ищут по совпадению всех слов: длинный запрос не находит ничего, короткий находит
+    return search_open(query) or search_open(" ".join(query.split()[:2]))
 
 
 def search_open(query: str) -> list[dict]:

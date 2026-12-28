@@ -117,7 +117,7 @@ def letters(w, c):
 
 @action("reply_human", "duty", "ответить человеку на письмо; если не знаешь, сначала поищи",
         lambda w, c: {"letter_id": choice(ids(x)), "useful": flag("есть что сказать по делу; если письмо всем и добавить нечего - false"),
-                      "text": text("ответ по существу; чего не знаешь - так и скажи")} if (x := letters(w, c)) else None)
+                      "text": text("ответ по существу; только то, что действительно сделано; чего не знаешь - так и скажи")} if (x := letters(w, c)) else None)
 def reply_human(w, c, a):
     letter = next((x for x in letters(w, c) if x["id"] == a["letter_id"]), None)
     if not letter:
@@ -439,6 +439,25 @@ def create_task(w, c, a):
                 assignee=a["assignee"], tick=w.store.tick)
     w.store.event(c.id, "task", f"Задача для {w.name(a['assignee'])}: {a['title']}", project_id=p["id"])
     return "задача поставлена"
+
+
+def led_tasks(w, c):
+    return w.store.all("SELECT t.* FROM tasks t JOIN projects p ON p.id=t.project_id WHERE p.coordinator=? "
+                       "AND p.status='active' AND t.status='todo' ORDER BY t.id", c.id)
+
+
+@action("cancel_task", "look", "отменить задачу своего проекта: устарела, повторяется или попала не в тот проект",
+        lambda w, c: {"task_id": choice(ids(t)), "reason": text("почему")} if (t := led_tasks(w, c)) else None)
+def cancel_task(w, c, a):
+    with w.store.tx():
+        t = next((t for t in led_tasks(w, c) if t["id"] == a["task_id"]), None)
+        if not t:
+            raise Refused("этой задачи уже нет")
+        w.store.run("UPDATE tasks SET status='cancelled', review=? WHERE id=?", a["reason"], t["id"])
+        w.store.event(c.id, "task", f"Отменяет: {t['title']}. {a['reason']}", project_id=t["project_id"])
+        if t["assignee"] != c.id:
+            w.store.send(t["assignee"], c.id, f"Задача «{t['title']}» отменена: {a['reason']}")
+    return "задача отменена"
 
 
 def my_tasks(w, c):

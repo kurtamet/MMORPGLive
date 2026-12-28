@@ -21,8 +21,8 @@ def choice(options, hint: str = "") -> dict:
     return {"enum": list(options), "description": hint}
 
 
-def many(options, hint: str = "", limit: int = 8) -> dict:
-    return {"type": "array", "items": {"enum": list(options)}, "maxItems": limit, "description": hint}
+def many(options, hint: str = "", limit: int = 8, least: int = 0) -> dict:
+    return {"type": "array", "items": {"enum": list(options)}, "minItems": least, "maxItems": limit, "description": hint}
 
 
 def flag(hint: str) -> dict:
@@ -35,7 +35,7 @@ def obj(properties: dict) -> dict:
 
 def turn_schema(actions: dict[str, dict]) -> dict:
     options = [obj({"action": {"const": name}, **params}) for name, params in actions.items()]
-    return obj({"thought": text("что ты думаешь, одно короткое предложение", limit=300), "do": {"anyOf": options}})
+    return obj({"thought": text("что ты думаешь, одно короткое предложение", limit=450), "do": {"anyOf": options}})
 
 
 def check(value, spec: dict, path: str = "") -> None:
