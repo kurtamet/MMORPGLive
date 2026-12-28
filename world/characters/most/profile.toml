@@ -1,0 +1,7 @@
+name = "Мост"
+role = "coordinator"
+title = "Координатор, человечный"
+color = "#7ae582"
+model = "main"
+temperature = 0.7
+feeds = []

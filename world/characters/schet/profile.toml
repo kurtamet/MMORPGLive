@@ -1,0 +1,11 @@
+name = "Счёт"
+role = "analyst"
+title = "Аналитик"
+color = "#4ecdc4"
+model = "main"
+temperature = 0.4
+feeds = [
+  "https://export.arxiv.org/rss/econ.GN",
+  "https://www.reddit.com/r/startups/.rss",
+  "https://vc.ru/rss",
+]

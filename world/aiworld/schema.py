@@ -1,0 +1,71 @@
+"""Описание параметров действий: JSON Schema для модели и проверка её ответа.
+
+Проверяем сами, даже если сервер обещает следовать схеме: не все серверы это делают.
+"""
+from __future__ import annotations
+
+import math
+
+
+def text(hint: str) -> dict:
+    return {"type": "string", "description": hint}
+
+
+def number(hint: str) -> dict:
+    return {"type": "number", "description": hint}
+
+
+def choice(options, hint: str = "") -> dict:
+    return {"enum": list(options), "description": hint}
+
+
+def many(options, hint: str = "") -> dict:
+    return {"type": "array", "items": {"enum": list(options)}, "description": hint}
+
+
+def flag(hint: str) -> dict:
+    return {"type": "boolean", "description": hint}
+
+
+def obj(properties: dict) -> dict:
+    return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
+
+
+def turn_schema(actions: dict[str, dict]) -> dict:
+    options = [obj({"action": {"const": name}, **params}) for name, params in actions.items()]
+    return obj({"thought": text("что ты думаешь, одно-два предложения"), "do": {"anyOf": options}})
+
+
+def check(value, spec: dict, path: str = "") -> None:
+    """Бросает ValueError с понятным модели объяснением."""
+    where = path or "ответ"
+    if "const" in spec:
+        if value != spec["const"]:
+            raise ValueError(f"{where}: должно быть {spec['const']!r}")
+    elif "enum" in spec:
+        if isinstance(value, bool) or value not in spec["enum"]:
+            raise ValueError(f"{where}: можно только одно из {spec['enum']}")
+    elif spec["type"] == "string":
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{where}: нужен непустой текст")
+    elif spec["type"] == "number":
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ValueError(f"{where}: нужно число")
+    elif spec["type"] == "boolean":
+        if not isinstance(value, bool):
+            raise ValueError(f"{where}: нужно true или false")
+    elif spec["type"] == "array":
+        if not isinstance(value, list):
+            raise ValueError(f"{where}: нужен список")
+        for i, item in enumerate(value):
+            check(item, spec["items"], f"{where}[{i}]")
+    elif spec["type"] == "object":
+        if not isinstance(value, dict):
+            raise ValueError(f"{where}: нужен объект")
+        missing = [k for k in spec["required"] if k not in value]
+        if missing:
+            raise ValueError(f"{where}: не хватает {', '.join(missing)}")
+        for key, item in value.items():
+            if key not in spec["properties"]:
+                raise ValueError(f"{where}: лишнее поле {key}")
+            check(item, spec["properties"][key], f"{path}.{key}" if path else key)

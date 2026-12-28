@@ -1,0 +1,60 @@
+:root {
+  --night: #2a2433; --wall: #3b3347; --edge: #574c68; --text: #f1ebf7; --dim: #b8adc7;
+  --sky: #6cb4f5; --lamp: #ffb35c; --go: #35e0d0; --no: #ff6f91;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: var(--night); color: var(--text); font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+h1, h2, h3, p, ol, ul { margin: 0; padding: 0; }
+h1 { font-size: 1.15rem; }
+h2 { font-size: 1rem; margin: 20px 0 8px; }
+h3 { font-size: 1rem; line-height: 1.35; }
+a { color: var(--sky); }
+header { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--edge); }
+#status { color: var(--dim); flex: 1 1 200px; }
+.controls { display: flex; gap: 8px; flex-wrap: wrap; }
+button { font: inherit; color: var(--text); background: var(--wall); border: 1px solid var(--edge); border-radius: 4px; padding: 7px 12px; min-height: 40px; cursor: pointer; }
+button:hover { border-color: var(--dim); }
+button.go { background: var(--go); border-color: var(--go); color: #10201f; font-weight: 600; }
+button.no { color: var(--no); }
+:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
+#banner { padding: 8px 16px; background: var(--lamp); color: #2b1a05; }
+main { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); flex: 1; min-height: 0; }
+#city, #work { overflow: auto; padding: 0 16px 24px; }
+#city { padding-top: 12px; }
+#work { border-left: 1px solid var(--edge); }
+#map { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 4px; }
+#log { list-style: none; }
+#log li { padding: 5px 0; border-top: 1px solid var(--wall); overflow-wrap: anywhere; }
+#log time, .dim { color: var(--dim); }
+#tabs { display: flex; overflow-x: auto; position: sticky; top: 0; background: var(--night); z-index: 1; margin: 0 -16px; padding: 6px 16px 0; border-bottom: 1px solid var(--edge); }
+#tabs button { background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0; color: var(--dim); white-space: nowrap; padding: 7px 10px; }
+#tabs button[aria-current=true] { color: var(--text); border-color: var(--go); }
+#tabs b { color: #2b1a05; background: var(--lamp); border-radius: 9px; padding: 0 6px; margin-left: 5px; font-size: .8rem; }
+#panel > .actions { margin-top: 12px; }
+.item { padding: 14px 0; border-bottom: 1px solid var(--edge); overflow-wrap: anywhere; }
+.item p { margin-top: 4px; white-space: pre-line; max-width: 70ch; }
+.item .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.item ul { padding-left: 18px; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 6px 0 0; }
+dt { color: var(--dim); } dd { margin: 0; min-width: 0; }
+details { margin-top: 8px; } summary { cursor: pointer; color: var(--sky); padding: 4px 0; }
+progress { width: 100%; height: 8px; accent-color: var(--go); }
+dialog { width: min(560px, calc(100vw - 24px)); background: var(--wall); color: var(--text); border: 1px solid var(--edge); border-radius: 6px; padding: 18px; }
+dialog::backdrop { background: rgb(15 10 22 / .7); }
+dialog label { display: block; margin-top: 12px; }
+dialog input, dialog textarea, dialog select { display: block; width: 100%; margin-top: 4px; font: inherit; font-size: 16px; color: var(--text); background: var(--night); border: 1px solid var(--edge); border-radius: 4px; padding: 8px; }
+dialog textarea { min-height: 84px; resize: vertical; }
+dialog pre { overflow: auto; max-height: 65vh; white-space: pre-wrap; font: 13px/1.5 ui-monospace, Menlo, monospace; }
+dialog .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+#toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--no); color: #2b0510; padding: 10px 16px; border-radius: 4px; max-width: calc(100vw - 32px); }
+[hidden] { display: none !important; }
+@media (max-width: 860px) {
+  body { height: auto; }
+  main { display: flex; flex-direction: column; }
+  #city, #work { overflow: visible; }
+  #city { display: contents; }
+  #map { order: 0; border-radius: 0; }
+  #work { order: 1; border-left: 0; }
+  #city h2, #log { order: 2; padding: 0 16px; }
+}

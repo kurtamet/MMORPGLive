@@ -1,0 +1,7 @@
+name = "Верховный жрец"
+role = "priest"
+title = "Хранитель опыта"
+color = "#f5f0ff"
+model = "main"
+temperature = 0.3
+feeds = []

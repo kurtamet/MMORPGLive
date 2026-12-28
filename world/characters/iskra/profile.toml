@@ -1,0 +1,15 @@
+name = "Искра"
+role = "ideas"
+title = "Генератор идей"
+color = "#ffd23f"
+model = "main"
+temperature = 1.0
+# lora = "iskra.gguf"   # когда появится обученный адаптер: файл из папки lora/
+feeds = [
+  "https://habr.com/ru/rss/articles/",
+  "https://vc.ru/rss",
+  "https://news.ycombinator.com/rss",
+  "https://www.producthunt.com/feed",
+  "https://www.reddit.com/r/smallbusiness/.rss",
+  "https://www.reddit.com/r/SaaS/.rss",
+]

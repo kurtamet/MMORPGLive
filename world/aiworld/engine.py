@@ -1,0 +1,295 @@
+"""Ход времени: такты, ходы персонажей, собрания, разбор событий жрецом."""
+from __future__ import annotations
+
+import json
+import threading
+import time
+from datetime import date
+
+from . import outside, prompts
+from .actions import available
+from .config import Character, Config
+from .demo import DemoClient
+from .llm import BadAnswer, Client, ModelDown
+from .rules import Refused, World
+from .schema import check, many, obj, text, turn_schema
+from .store import Store
+
+KEEP_CALLS = 300  # сколько тактов хранить полные обращения к модели
+
+
+class DayLimit(Exception):
+    """Дневной лимит обращений к модели исчерпан."""
+
+
+class Engine:
+    def __init__(self, config: Config, demo: bool = False):
+        self.config = config
+        self.demo = demo
+        self.store = Store(config.data_dir / "world.db")
+        # настоящий опыт и заглушку в одной базе смешивать нельзя
+        if self.store.get("demo", demo) != demo:
+            raise SystemExit("В этой папке данных мир другого режима. Укажите другую: --data ИМЯ")
+        self.store.set("demo", demo)
+        self.world = World(config, self.store)
+        if demo:
+            self.clients = {name: DemoClient() for name in config.models}
+        else:
+            self.clients = {name: Client(settings) for name, settings in config.models.items()}
+            self.world.sandbox = bool(config.sandbox.get("enabled")) and outside.docker_ready()
+        self.stop = threading.Event()
+
+    # --- обращение к модели ---
+
+    def ask(self, c: Character, messages: list[dict], schema: dict) -> tuple[dict, str]:
+        """Одна попытка и одно исправление. Каждое обращение остаётся в журнале."""
+        s = self.store
+        messages = list(messages)
+        for attempt in (1, 2):
+            day = date.today().isoformat()
+            if s.value("SELECT count(*) FROM calls WHERE day=?", day) >= self.config.world["max_calls_per_day"]:
+                raise DayLimit("дневной лимит обращений к модели исчерпан")
+            log = {"tick": s.tick, "char": c.id, "model": c.model, "messages": messages, "day": day}
+            raw = ""
+            try:
+                answer = self.clients[c.model].complete(c, messages, schema)
+                raw = answer.text
+                log |= {"seconds": round(answer.seconds, 2), "tokens_in": answer.tokens_in, "tokens_out": answer.tokens_out}
+                data = json.loads(raw)
+                if "do" in schema["properties"]:
+                    self.check_turn(data, schema)
+                else:
+                    check(data, schema)
+            except (BadAnswer, ValueError) as e:
+                s.add("calls", **log, output=raw, ok=0, error=str(e)[:1000])
+                if attempt == 2:
+                    raise BadAnswer(str(e)) from e
+                messages += [{"role": "assistant", "content": raw[:4000] or "(пусто)"},
+                             {"role": "user", "content": f"Ответ не подошёл: {str(e)[:500]}. Исправь и пришли JSON заново."}]
+                continue
+            self.world.call_id = s.add("calls", **log, output=raw, ok=1)
+            return data, raw
+        raise AssertionError
+
+    @staticmethod
+    def check_turn(data, schema: dict) -> None:
+        """Сначала смотрим, какое действие выбрано, иначе ошибка anyOf была бы непонятной."""
+        if not isinstance(data, dict) or not isinstance(data.get("do"), dict):
+            raise ValueError("нужен объект с полями thought и do")
+        options = {o["properties"]["action"]["const"]: o for o in schema["properties"]["do"]["anyOf"]}
+        name = data["do"].get("action")
+        if name not in options:
+            raise ValueError(f"действие {name!r} сейчас недоступно, есть: {', '.join(options)}")
+        check(data["do"], options[name], "do")
+
+    # --- ход персонажа ---
+
+    def turn(self, c: Character) -> None:
+        w, s = self.world, self.store
+        limit = self.config.models[c.model].get("prompt_chars", 48000)
+        story, letters = prompts.situation(w, c)
+        system = {"role": "system", "content": prompts.system(w, c)}
+        history: list[dict] = []
+        steps = self.config.world["steps_per_turn"]
+        for step in range(steps):
+            options = available(w, c, last=step == steps - 1)
+            if not options:
+                return
+            menu = prompts.menu(options)
+            room = limit - len(system["content"]) - len(menu)
+            messages = [system, {"role": "user", "content": prompts.clip(story, room * 2 // 3)}]
+            messages += self.fit(history, room // 3)
+            messages[-1] = {**messages[-1], "content": messages[-1]["content"] + "\n\n" + menu}
+            try:
+                data, raw = self.ask(c, messages, turn_schema({n: p for n, (_, p) in options.items()}))
+            except BadAnswer as e:
+                s.event(c.id, "error", f"Не удалось понять ответ модели: {str(e)[:300]}")
+                return
+            if letters:
+                s.run(f"UPDATE inbox SET seen=1 WHERE id IN ({','.join('?' * len(letters))})", *letters)
+                letters = []
+            args = dict(data["do"])
+            act = options[args.pop("action")][0]
+            ok, result = self.perform(act, c, args)
+            history += [{"role": "assistant", "content": raw}, {"role": "user", "content": result}]
+            if ok and act.kind == "free":
+                break
+        if w.meeting_wanted:
+            (project_id, topic), w.meeting_wanted = w.meeting_wanted, None
+            self.meeting(c, w.team(project_id), topic, project_id=project_id)
+
+    @staticmethod
+    def fit(history: list[dict], limit: int) -> list[dict]:
+        """Последние шаги важнее первых. Пары «действие - результат» не разрываем."""
+        kept: list[dict] = []
+        for i in range(len(history) - 2, -1, -2):
+            pair = history[i:i + 2]
+            size = sum(len(m["content"]) for m in kept + pair)
+            if size > limit:
+                if not kept:
+                    kept = [{**m, "content": prompts.clip(m["content"], limit // 2)} for m in pair]
+                break
+            kept = pair + kept
+        return kept
+
+    def perform(self, act, c: Character, args: dict) -> tuple[bool, str]:
+        try:
+            if act.kind == "look":  # бывает долгим: сеть, запуск кода. Базу на это время не держим
+                result = act.apply(self.world, c, args)
+            else:
+                with self.store.tx():
+                    result = act.apply(self.world, c, args)
+            return True, f"Результат «{act.name}»:\n{result}"
+        except Refused as e:
+            return False, f"Не вышло: {e}"
+        except (OSError, ValueError, SyntaxError) as e:  # недоступный сайт, битая лента, пропавший файл
+            return False, f"Не вышло: {str(e)[:300]}"
+
+    # --- собрания ---
+
+    def meeting(self, lead: Character, people: list[str], topic: str, project_id=None, motion=None) -> str:
+        """Все говорят по очереди, ведущий подводит итог. Начинает не ведущий, чтобы не задавать тон."""
+        w, s = self.world, self.store
+        about = prompts.project_text(w, w.project(project_id)) if project_id else prompts.motion_text(w, motion)
+        order = [p for p in people if p != lead.id] + [lead.id]
+        lines: list[str] = []
+        for who in order:
+            c = w.resident(who)
+            said = self.speak(c, f"Собрание. Вопрос: {topic}\n\n{about}\n\nУже сказали:\n" + ("\n".join(lines) or "пока никто")
+                              + "\n\nТвоё слово: что думаешь именно ты, что предлагаешь, с чем не согласен. До пяти предложений.")
+            if said:
+                lines.append(f"{c.name}: {said}")
+        summary = self.speak(lead, f"Ты ведёшь собрание. Вопрос: {topic}\n\nСказали:\n" + "\n".join(lines)
+                             + "\n\nПодведи итог: что решили, где разошлись, кто что делает. Чужие слова не искажай.") or "итог не подведён"
+        with s.tx():
+            s.add("meetings", project_id=project_id, motion_id=motion["id"] if motion else None, topic=topic,
+                  transcript=lines, summary=summary, tick=s.tick)
+            s.event(lead.id, "meeting", f"Собрание «{topic}». {summary}", place="offices", project_id=project_id,
+                    idea_id=motion["idea_id"] if motion else None)
+            for who in people:
+                s.remember(who, f"Собрание «{topic}»: {summary}", project_id)
+        return summary
+
+    def speak(self, c: Character, prompt: str) -> str:
+        limit = self.config.models[c.model].get("prompt_chars", 48000)
+        system = prompts.system(self.world, c) + "\n\nСейчас вместо действия пришли JSON с одним полем text."
+        messages = [{"role": "system", "content": system},
+                    {"role": "user", "content": prompts.clip(prompt, limit - len(system))}]
+        try:
+            return self.ask(c, messages, obj({"text": text("твои слова")}))[0]["text"]
+        except BadAnswer as e:
+            self.store.event(c.id, "error", f"Не удалось понять ответ модели: {str(e)[:300]}")
+            return ""
+
+    # --- жрец ---
+
+    def oracle(self) -> None:
+        """Жрец читает события с прошлого раза и записывает выводы, только со ссылками на события."""
+        w, s, c = self.world, self.store, self.config.priest
+        since = s.get("oracle_event", 0)
+        rows = s.all("SELECT * FROM events WHERE id>? AND kind NOT IN ('say','go','message','error','file') ORDER BY id LIMIT 120", since)
+        if len(rows) < 5:
+            return
+        known = s.all("SELECT * FROM lessons WHERE status='active' ORDER BY id DESC LIMIT 40")
+        prompt = ("События мира:\n" + "\n".join(f"[{e['id']}] такт {e['tick']}, {w.name(e['actor'])}, {e['kind']}: {e['text'][:400]}" for e in rows)
+                  + "\n\nУже записано:\n" + ("\n".join(f"- {x['title']}: {x['result']}" for x in known) or "ничего")
+                  + "\n\nЗапиши новый опыт карточками, не больше трёх. Нового нет - пустой список.")
+        card = obj({"title": text("вывод одной фразой"), "situation": text("какая была ситуация"),
+                    "action": text("что сделали"), "result": text("что вышло и насколько этому можно верить"),
+                    "evidence": many([e["id"] for e in rows], "номера событий, которые это подтверждают")})
+        system = prompts.system(w, c) + "\n\nСейчас вместо действия пришли JSON с полем lessons."
+        limit = self.config.models[c.model].get("prompt_chars", 48000)
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": prompts.clip(prompt, limit - len(system))}]
+        try:
+            data, _ = self.ask(c, messages, obj({"lessons": {"type": "array", "items": card, "description": "карточки"}}))
+        except BadAnswer as e:
+            s.event(c.id, "error", f"Не удалось понять ответ модели: {str(e)[:300]}")
+            return
+        with s.tx():
+            for x in data["lessons"][:3]:
+                if x["evidence"]:
+                    s.add("lessons", **{**x, "evidence": sorted(set(x["evidence"]))}, tick=s.tick)
+                    s.event(c.id, "lesson", f"{x['title']}. {x['result']}", place="temple")
+            s.set("oracle_event", rows[-1]["id"])
+
+    # --- такт ---
+
+    def housekeeping(self) -> None:
+        w, s = self.world, self.store
+        for m in s.all("SELECT * FROM motions WHERE status='open' ORDER BY id"):
+            verdict = w.verdict(m)
+            if verdict in ("yes", "no"):
+                try:
+                    w.settle(m["id"], verdict == "yes", "голосование")
+                except Refused:
+                    pass  # человек успел решить раньше
+            elif verdict == "meet":
+                lead = w.resident(m["author"])
+                self.meeting(lead, w.voters(m), f"Мнения разделились: {m['title']}", motion=m)
+                s.run("UPDATE motions SET round=2, opened=? WHERE id=? AND status='open'", s.tick, m["id"])
+        old = s.tick - self.config.world["idea_ttl"]
+        for i in s.all("SELECT * FROM ideas WHERE status='new' AND tick<? AND author!='человек'", old):
+            with s.tx():
+                if s.run("UPDATE ideas SET status='archived', reason='никто не взял' WHERE id=? AND status='new'", i["id"]):
+                    s.event("рынок", "idea", f"Идея «{i['title']}» ушла в архив: никто не взял", idea_id=i["id"])
+        s.run("DELETE FROM calls WHERE tick<? AND day<? AND id NOT IN (SELECT call_id FROM tasks WHERE call_id IS NOT NULL)",
+              s.tick - KEEP_CALLS, date.today().isoformat())
+
+    def tick(self) -> bool:
+        """Один такт. Если модель пропала посередине, следующий вызов продолжит с того же персонажа."""
+        s = self.store
+        order = self.config.residents
+        position = s.get("position")
+        if position is None:
+            with s.tx():
+                s.set("tick", s.tick + 1)
+                s.set("position", 0)
+            position = 0
+        shift = s.tick % len(order)  # каждый такт первым ходит другой
+        order = order[shift:] + order[:shift]
+        while position < len(order):
+            if self.stop.is_set() or (s.get("paused") and not s.get("steps")):
+                return False
+            s.set("now", order[position].id)
+            self.turn(order[position])
+            position += 1
+            s.set("position", position)
+        s.set("now", None)
+        self.housekeeping()
+        if self.config.priest and s.tick % self.config.world["priest_every"] == 0:
+            self.oracle()
+        s.set("position", None)
+        return True
+
+    def run(self, ticks: int | None = None) -> None:
+        s, wait, done = self.store, 5, 0
+        while not self.stop.is_set() and (ticks is None or done < ticks):
+            steps = s.get("steps", 0) or 0
+            if s.get("paused") and not steps:
+                self.stop.wait(1)
+                continue
+            try:
+                finished = self.tick()
+            except (ModelDown, DayLimit) as e:
+                self.world.meeting_wanted = None
+                s.set("trouble", str(e)[:500])
+                print(f"Жду: {e}", flush=True)
+                self.stop.wait(wait)
+                wait = min(wait * 2, 300)
+                continue
+            wait = 5
+            s.set("trouble", None)
+            if not finished:
+                continue
+            done += 1
+            if steps:
+                with s.tx():
+                    s.set("steps", max(0, (s.get("steps", 0) or 0) - 1))
+            print(f"Такт {s.tick} завершён", flush=True)
+            if ticks is None or done < ticks:
+                self.stop.wait(self.config.world["pause_between_ticks"])
+
+
+def wait_forever(engine: Engine) -> None:
+    while not engine.stop.is_set():
+        time.sleep(0.5)
