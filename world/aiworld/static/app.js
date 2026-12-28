@@ -125,6 +125,7 @@ function projectView(x) {
       'Записать', f => send('fact', { project_id: x.id, ...f })), 'go'),
       x.status === 'active' ? btn('Пауза', () => send('project_pause', { id: x.id })) : btn('Продолжить', () => send('project_resume', { id: x.id })),
       x.status === 'active' && btn('Следующий этап', () => ask('Перевести на следующий этап без голосования?', [], 'Перевести', () => send('project_advance', { id: x.id }))),
+      btn('Переголосовать', () => ask(`Закрыть «${x.name}» и проголосовать за идею заново?`, [{ name: 'reason', label: 'Что жителям стоит учесть', optional: true }], 'Голосовать заново', f => send('project_revote', { id: x.id, ...f }))),
       btn('Закрыть', () => ask(`Закрыть «${x.name}»`, [{ name: 'reason', label: 'Причина, её увидит команда' }], 'Закрыть проект', f => send('project_close', { id: x.id, ...f }), true), 'no')));
 }
 function newIdea() {

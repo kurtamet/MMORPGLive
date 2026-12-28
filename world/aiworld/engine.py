@@ -10,7 +10,7 @@ from . import outside, prompts
 from .actions import available
 from .config import Character, Config
 from .demo import DemoClient
-from .llm import BadAnswer, Client, ModelDown
+from .llm import Answer, BadAnswer, Client, ModelDown
 from .rules import Refused, World
 from .schema import check, many, obj, text, turn_schema
 from .store import Store
@@ -52,9 +52,15 @@ class Engine:
             log = {"tick": s.tick, "char": c.id, "model": c.model, "messages": messages, "day": day}
             raw = ""
             try:
-                answer = self.clients[c.model].complete(c, messages, schema)
+                try:
+                    answer = self.clients[c.model].complete(c, messages, schema)
+                except BadAnswer as e:
+                    if e.answer:
+                        raw = e.answer.text
+                        log |= self.usage(e.answer)
+                    raise
                 raw = answer.text
-                log |= {"seconds": round(answer.seconds, 2), "tokens_in": answer.tokens_in, "tokens_out": answer.tokens_out}
+                log |= self.usage(answer)
                 data = json.loads(raw)
                 if "do" in schema["properties"]:
                     self.check_turn(data, schema)
@@ -64,12 +70,16 @@ class Engine:
                 s.add("calls", **log, output=raw, ok=0, error=str(e)[:1000])
                 if attempt == 2:
                     raise BadAnswer(str(e)) from e
-                messages += [{"role": "assistant", "content": raw[:4000] or "(пусто)"},
+                messages += [{"role": "assistant", "content": raw[:500] or "(пусто)"},
                              {"role": "user", "content": f"Ответ не подошёл: {str(e)[:500]}. Исправь и пришли JSON заново."}]
                 continue
             self.world.call_id = s.add("calls", **log, output=raw, ok=1)
             return data, raw
         raise AssertionError
+
+    @staticmethod
+    def usage(answer: Answer) -> dict:
+        return {"seconds": round(answer.seconds, 2), "tokens_in": answer.tokens_in, "tokens_out": answer.tokens_out}
 
     @staticmethod
     def check_turn(data, schema: dict) -> None:

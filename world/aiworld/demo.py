@@ -70,4 +70,6 @@ class DemoClient:
             return f"[демо] {r.choice(IDEAS)} {self.count}"
         if action == "say":
             return f"[демо] {r.choice(LINES)}"
+        if action == "propose_idea":  # слова разные, иначе мир справедливо сочтёт идеи одинаковыми
+            return "[демо] " + " ".join(f"{r.choice('бвгдкмнпрст')}{r.choice('аеиоу')}{r.choice('бвгдкмнпрст')}{r.choice('аеиоу')}к" for _ in range(6))
         return f"[демо] {spec.get('description') or 'текст'}"

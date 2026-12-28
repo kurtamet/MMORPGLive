@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 from .config import Character, Config
 from .store import Store, now
@@ -54,6 +55,17 @@ class World:
                          test=test, sources=list(sources), tick=s.tick)
             s.event(author, "idea", f"Новая идея: {title}", place="market", idea_id=idea)
         return idea
+
+    def similar_idea(self, *texts: str) -> str | None:
+        """Название живой идеи, которая почти повторяет эту: сравниваем основы слов."""
+        def stems(*parts):
+            return {x[:5] for x in re.findall(r"\w{4,}", " ".join(parts).lower())}
+        mine = stems(*texts)
+        for i in self.store.all("SELECT * FROM ideas WHERE status NOT IN ('rejected','archived')"):
+            other = stems(i["title"], i["customer"], i["pain"], i["solution"])
+            if mine and other and len(mine & other) / min(len(mine), len(other)) > 0.6:
+                return i["title"]
+        return None
 
     def idea(self, idea_id: int, *statuses: str) -> dict:
         idea = self.store.one("SELECT * FROM ideas WHERE id=?", idea_id)
@@ -319,6 +331,12 @@ class World:
                     s.send(char, HUMAN, f"«{p['name']}». {text}")
             elif command == "project_close":
                 self.close_project(num("id"), HUMAN, need("reason"))
+            elif command == "project_revote":
+                p = self.project(num("id"), "active", "paused")
+                self.close_project(p["id"], HUMAN, "голосуем заново")
+                s.run("UPDATE ideas SET status='voting', reason=NULL WHERE id=?", p["idea_id"])
+                self.open_motion("start", p["coordinator"], f"запустить проект «{p['name']}»",
+                                 reason or "Человек попросил проголосовать ещё раз.", idea_id=p["idea_id"])
             elif command in ("project_pause", "project_resume"):
                 pausing = command == "project_pause"
                 p = self.project(num("id"), "active" if pausing else "paused")

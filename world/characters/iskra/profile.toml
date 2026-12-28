@@ -10,6 +10,6 @@ feeds = [
   "https://vc.ru/rss",
   "https://news.ycombinator.com/rss",
   "https://www.producthunt.com/feed",
-  "https://www.reddit.com/r/smallbusiness/.rss",
-  "https://www.reddit.com/r/SaaS/.rss",
+  "https://habr.com/ru/rss/flows/marketing/articles/",
+  "https://hnrss.org/ask",
 ]

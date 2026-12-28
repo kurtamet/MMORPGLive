@@ -7,8 +7,10 @@ from __future__ import annotations
 import math
 
 
-def text(hint: str) -> dict:
-    return {"type": "string", "description": hint}
+def text(hint: str, limit: int | None = 700) -> dict:
+    """Предел длины не даёт маленькой модели зациклиться посреди фразы и сжечь минуты."""
+    spec = {"type": "string", "description": hint}
+    return spec if limit is None else {**spec, "maxLength": limit}
 
 
 def number(hint: str) -> dict:
@@ -48,6 +50,8 @@ def check(value, spec: dict, path: str = "") -> None:
     elif spec["type"] == "string":
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"{where}: нужен непустой текст")
+        if len(value) > spec.get("maxLength", len(value)):
+            raise ValueError(f"{where}: длиннее {spec['maxLength']} знаков, сократи")
     elif spec["type"] == "number":
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
             raise ValueError(f"{where}: нужно число")

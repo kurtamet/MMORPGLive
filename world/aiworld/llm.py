@@ -16,7 +16,11 @@ class ModelDown(Exception):
 
 
 class BadAnswer(Exception):
-    """Сервер ответил, но ответом нельзя воспользоваться."""
+    """Сервер ответил, но ответом нельзя воспользоваться. Сам ответ сохраняем для разбора."""
+
+    def __init__(self, reason: str, answer: Answer | None = None):
+        super().__init__(reason)
+        self.answer = answer
 
 
 @dataclass
@@ -91,10 +95,11 @@ class Client:
             text = choice["message"]["content"] or ""
         except (KeyError, IndexError, TypeError) as e:
             raise BadAnswer(f"непонятный ответ сервера: {str(data)[:300]}") from e
-        if choice.get("finish_reason") == "length":
-            raise BadAnswer("ответ оборван по длине, пиши короче")
         usage = data.get("usage") or {}
-        return Answer(text, time.monotonic() - started, usage.get("prompt_tokens") or 0, usage.get("completion_tokens") or 0)
+        answer = Answer(text, time.monotonic() - started, usage.get("prompt_tokens") or 0, usage.get("completion_tokens") or 0)
+        if choice.get("finish_reason") == "length":
+            raise BadAnswer("ответ оборван по длине, пиши короче", answer)
+        return answer
 
     def check(self) -> list[str]:
         return [m["id"] for m in self._request(self.base + "/models", None, 15).get("data", [])]

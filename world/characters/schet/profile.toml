@@ -5,7 +5,6 @@ color = "#4ecdc4"
 model = "main"
 temperature = 0.4
 feeds = [
-  "https://export.arxiv.org/rss/econ.GN",
-  "https://www.reddit.com/r/startups/.rss",
+  "https://news.ycombinator.com/rss",
   "https://vc.ru/rss",
 ]

@@ -19,7 +19,7 @@ from aiworld import config as configs  # noqa: E402
 from aiworld import economy, outside, prompts, schema, web  # noqa: E402
 from aiworld.actions import ACTIONS, available  # noqa: E402
 from aiworld.engine import Engine  # noqa: E402
-from aiworld.llm import Answer, Client, ModelDown  # noqa: E402
+from aiworld.llm import Answer, BadAnswer, Client, ModelDown  # noqa: E402
 from aiworld.rules import HUMAN, Refused  # noqa: E402
 
 
@@ -187,6 +187,40 @@ class Work(Case):
             economy.calculate(dict(price=1, unit_cost=0, visitors=1, conversion=1, churn=0, cac=0, fixed=0, startup=0))
 
 
+    def test_twin_idea_refused(self):
+        args = dict(customer="владелец мясной лавки", pain="учёт остатков ведётся в тетради", test="опрос", source_ids=[])
+        self.do("iskra", "propose_idea", title="Голосовой учёт", solution="голосовой бот считает остатки мяса", **args)
+        with self.assertRaises(Refused):
+            self.do("rupor", "propose_idea", title="Учёт голосом", solution="бот голосом считает остатки мяса", **args)
+        self.do("rupor", "propose_idea", title="Сиделки рядом", customer="дети пожилых родителей", solution="проверенные помощники по часам",
+                pain="некому сидеть днём", test="объявление", source_ids=[])
+
+    def test_revote(self):
+        p = self.project("rupor")
+        self.w.human("project_revote", {"id": p["id"]})
+        self.assertEqual(self.w.idea(p["idea_id"])["status"], "voting")
+        self.assertEqual(self.w.project(p["id"])["status"], "closed")
+        self.cast(1, {c.id: "yes" for c in self.config.residents})
+        self.engine.housekeeping()
+        self.assertEqual(self.w.idea(p["idea_id"])["status"], "project")
+
+    def test_ballot_hides_market(self):
+        self.idea("Чужая затея")
+        idea = self.idea("Та самая")
+        self.w.open_motion("start", "yakor", "запустить проект «Та самая»", "верю", idea_id=idea)
+        story, _ = prompts.situation(self.w, self.w.resident("schet"))
+        self.assertIn("Та самая", story)
+        self.assertNotIn("Чужая затея", story)
+
+    def test_broken_feed_rests(self):
+        c = self.w.resident("zanoza")
+        with mock.patch.object(outside, "read_feed", side_effect=OSError("404")), self.assertRaises(Refused):
+            ACTIONS["read_feeds"].apply(self.w, c, {"feed": c.feeds[0]})
+        self.assertNotIn("read_feeds", available(self.w, c))
+        self.s.set("tick", 31)
+        self.assertIn("read_feeds", available(self.w, c))
+
+
 class Loop(Case):
     def test_long_demo_run(self):
         self.engine.run(40)
@@ -217,6 +251,13 @@ class Loop(Case):
         self.engine.clients["main"].complete = lambda *a: Answer(next(answers), 0)
         self.engine.turn(self.w.resident("rupor"))
         self.assertEqual([r["ok"] for r in self.s.all("SELECT ok FROM calls ORDER BY id")], [0, 1])
+
+    def test_cut_answer_is_kept_for_study(self):
+        def cut(*a):
+            raise BadAnswer("оборван", Answer("да да да", 9.0, 5, 2500))
+        self.engine.clients["main"].complete = cut
+        self.engine.turn(self.w.resident("rupor"))
+        self.assertEqual(self.s.one("SELECT output, tokens_out FROM calls"), {"output": "да да да", "tokens_out": 2500})
 
     def test_letters_survive_broken_answer(self):
         self.w.human("letter", {"to": "rupor", "text": "привет"})
