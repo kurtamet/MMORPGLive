@@ -366,6 +366,16 @@ class Work(Case):
             self.assertEqual(self.s.value("SELECT count(*) FROM tasks"), tasks, answer)
         self.assertEqual(self.s.value("SELECT title FROM tasks"), "Человек просит: Пришлите вопросы для юриста")
 
+    def test_quoted_questionnaire_is_not_an_ask(self):
+        p = self.project()
+        lead = p["coordinator"]
+        self.w.ask_human(p["id"], lead, "разговор с клиентом", "Спросите: 1. Сколько времени уходит на проверку документов?", "б", "в", "г")
+        (self.w.folder(p["id"]) / "form.md").write_text("Кто сейчас проверяет документы перед отправкой?", "utf-8")
+        self.w.human("request", {"id": 1, "done": True, "answer": "Сколько времени уходит на проверку документов? Час.\n"
+                                 "Кто сейчас проверяет документы перед отправкой? Юрист.\nПришлите ещё вопросы для бухгалтера"})
+        self.do(lead, "take_answer", request_id=1, asks_back=True)
+        self.assertEqual(self.s.value("SELECT title FROM tasks"), "Человек просит: Пришлите ещё вопросы для бухгалтера")
+
     def test_twin_request_refused(self):
         p = self.project("iskra")
         ask = lambda what: self.do("iskra", "ask_human", project_id=p["id"], kind="разговор с клиентом", what=what, why="б", cost="в", without="г")

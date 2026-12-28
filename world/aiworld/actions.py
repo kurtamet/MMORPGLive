@@ -143,13 +143,27 @@ def debt_fields(projects: list[int]) -> dict:
     return {"project_id": choice([0, *projects], "если человек просит что-то составить, прислать или сделать - номер проекта; если не просит - 0")}
 
 
+def quoted(w: World, project_id: int, line: str) -> bool:
+    """Человек вставил в ответ наш же вопрос из анкеты: это не его просьба."""
+    mine = stems(line)
+    if len(mine) < 3:
+        return False
+    s = w.store
+    ours = [r["what"] for r in s.all("SELECT what FROM requests WHERE project_id=?", project_id)]
+    ours += [t["result"] or "" for t in s.all("SELECT result FROM tasks WHERE project_id=?", project_id)]
+    ours += [f.read_text("utf-8", "replace")[:50_000] for f in w.folder(project_id).rglob("*") if f.is_file()]
+    lines = (stems(x) for text in ours for x in re.split(r"[.!?\n]+", text))
+    return any(len(mine & x) / len(mine) >= 0.8 for x in lines)
+
+
 def owe(w: World, c: Character, project_id: int, said: str) -> str:
     """Просьба человека становится задачей: забыть её нельзя, сдать обещанием тоже."""
     if not project_id:
         return ""
     p = w.project(project_id)
     # берём слова самого человека: в пересказе жителя просьба появлялась там, где её не было
-    asked = " ".join(x.strip() for x in re.findall(r"[^.!?\n]+[.!?]*", said) if ASKING.search(x))[:500]
+    asked = " ".join(x.strip() for x in re.findall(r"[^.!?\n]+[.!?]*", said)
+                     if ASKING.search(x) and not quoted(w, project_id, x))[:500]
     if not asked:
         return ". Просьбы в его словах нет, задача не нужна"
     mine = stems(asked)
