@@ -51,6 +51,11 @@ class World:
         with s.tx():
             if s.value("SELECT 1 FROM ideas WHERE lower(title)=lower(?)", title):
                 raise Refused("идея с таким названием уже есть")
+            words = set(re.findall(r"\w+", title.lower()))
+            for i in s.all("SELECT title FROM ideas") if author != HUMAN else []:
+                other = set(re.findall(r"\w+", i["title"].lower()))
+                if min(len(words), len(other)) > 1 and len(words & other) / min(len(words), len(other)) > 0.6:
+                    raise Refused(f"название почти как у «{i['title']}», их будут путать. Придумай другое")
             idea = s.add("ideas", author=author, title=title, customer=customer, pain=pain, solution=solution,
                          test=test, sources=list(sources), tick=s.tick)
             s.event(author, "idea", f"Новая идея: {title}", place="market", idea_id=idea)
@@ -112,6 +117,24 @@ class World:
         return project
 
     # --- проекты ---
+
+    def stray(self, project_id: int, text: str) -> str | None:
+        """Название другой живой затеи, о которой на самом деле этот текст. Узнаём по имени и по сокращению вроде EVG."""
+        def mentioned(name: str) -> bool:
+            words = re.findall(r"\w+", name)
+            short = "".join(x[0] for x in words).upper()
+            start = " ".join(name.lower().split()[:3])  # длинные названия жители сокращают до первых слов
+            return start in " ".join(text.lower().split()) or (len(short) > 2 and re.search(rf"\b{re.escape(short)}\b", text) is not None)
+        own = self.project(project_id)
+        if mentioned(own["name"]):
+            return None
+        others = self.store.all("SELECT title FROM ideas WHERE id!=? AND status NOT IN ('rejected','archived')", own["idea_id"])
+        return next((i["title"] for i in others if mentioned(i["title"])), None)
+
+    def assert_own(self, project_id: int, text: str) -> None:
+        if other := self.stray(project_id, text):
+            raise Refused(f"это про «{other}», а выбран проект «{self.project(project_id)['name']}». "
+                          "Укажи верный project_id или перепиши под свой проект")
 
     def project(self, project_id: int, *statuses: str) -> dict:
         p = self.store.one("SELECT * FROM projects WHERE id=?", project_id)
@@ -333,6 +356,14 @@ class World:
                     s.send(char, HUMAN, f"«{p['name']}». {text}")
             elif command == "project_close":
                 self.close_project(num("id"), HUMAN, need("reason"))
+            elif command == "task_cancel":
+                t = s.one("SELECT * FROM tasks WHERE id=?", num("id"))
+                if not t or t["status"] not in ("todo", "review", "stuck"):
+                    raise Refused("эта задача уже закрыта")
+                s.run("UPDATE tasks SET status='cancelled', review=? WHERE id=?", need("reason"), t["id"])
+                s.event(HUMAN, "task", f"Отменяет: {t['title']}. {reason}", project_id=t["project_id"])
+                for char in {t["assignee"], self.project(t["project_id"])["coordinator"]}:
+                    s.send(char, HUMAN, f"Задача «{t['title']}» отменена: {reason}")
             elif command == "project_revote":
                 p = self.project(num("id"), "active", "paused")
                 self.close_project(p["id"], HUMAN, "голосуем заново")

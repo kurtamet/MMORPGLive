@@ -291,6 +291,37 @@ class Work(Case):
         with self.assertRaises(ValueError):
             schema.check([], schema.many([1], least=1))
 
+    def test_projects_do_not_mix(self):
+        for title in ("AI Workflow Gate", "Expert Validation Gate"):
+            self.w.start_project(self.w.add_idea("iskra", title, "а", "б", "в", "г"), HUMAN)
+        self.s.run("UPDATE projects SET coordinator='yakor'")
+        self.s.run("INSERT OR IGNORE INTO members SELECT id,'yakor','к','in' FROM projects")
+        task = dict(assignee="yakor", criteria="есть список")
+        for title in ("Опросник для EVG", "Список для Expert Validation Gate"):
+            self.assertEqual(self.w.stray(1, title), "Expert Validation Gate")
+            with self.assertRaises(Refused):
+                self.do("yakor", "create_task", project_id=1, title=title, **task)
+        self.w.add_idea("iskra", "Pre-Shipment Compliance Audit для импортёров", "а", "б", "в", "г")
+        self.assertTrue(self.w.stray(1, "Проверка спроса для Pre-Shipment Compliance Audit (Idea 11)"))
+        self.do("yakor", "create_task", project_id=2, title="Опросник для EVG", **task)
+        self.do("yakor", "create_task", project_id=1, title="Чем AI Workflow Gate отличается от EVG", **task)
+        self.s.run("UPDATE tasks SET project_id=1")
+        self.assertIn("НЕ ТУДА", prompts.situation(self.w, self.w.resident("yakor"))[0])
+        self.w.human("task_cancel", {"id": 1, "reason": "другой проект"})
+        self.assertEqual(self.s.value("SELECT status FROM tasks WHERE id=1"), "cancelled")
+
+    def test_confusing_names_refused(self):
+        self.idea("AI Workflow Gate")
+        with self.assertRaises(Refused):
+            self.idea("AI Workflow Gate для команд")
+        self.idea("Сиделки рядом")
+
+    def test_other_projects_are_shown_apart(self):
+        self.project("rupor")
+        self.w.start_project(self.w.add_idea("iskra", "Сиделки рядом", "дети пожилых", "б", "в", "г"), HUMAN)
+        story, _ = prompts.situation(self.w, self.w.resident("rupor"))
+        self.assertIn("«Сиделки рядом»", story.split("Чужие проекты")[1])
+
     def test_revote(self):
         p = self.project("rupor")
         self.w.human("project_revote", {"id": p["id"]})

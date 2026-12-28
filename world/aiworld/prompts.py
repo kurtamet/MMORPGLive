@@ -69,6 +69,8 @@ def project_text(w: World, p: dict) -> str:
     lines.append(f"  Клиент: {idea['customer']} Боль: {idea['pain']} Решение: {idea['solution']}")
     for t in s.all("SELECT * FROM tasks WHERE project_id=? AND status!='cancelled' ORDER BY id DESC LIMIT 10", p["id"]):
         lines.append(f"  Задача task_id={t['id']} ({w.name(t['assignee'])}, {t['status']}): {t['title']}"
+                     + (f" [НЕ ТУДА: это про «{other}», координатору стоит отменить через cancel_task]"
+                        if t["status"] == "todo" and (other := w.stray(p["id"], f"{t['title']} {t['criteria']}")) else "")
                      + (f" - {t['result'][:200]}" if t["status"] == "done" else ""))
     for r in s.all("SELECT * FROM requests WHERE project_id=? ORDER BY id DESC LIMIT 5", p["id"]):
         lines.append(f"  Просьба к людям ({r['status']}): {r['what'][:200]}" + (f" Ответ: {r['answer'][:400]}" if r["answer"] else ""))
@@ -105,7 +107,12 @@ def situation(w: World, c: Character) -> tuple[str, list[int]]:
             + (f" ВЕРНУЛИ: {t['review']}" if t["review"] else "") for t in tasks))
     projects = w.projects_of(c.id)
     if projects:
-        parts.append("Твои проекты:\n" + "\n".join(project_text(w, p) for p in projects))
+        parts.append("Твои проекты, они идут, их никто не отклонял:\n" + "\n".join(project_text(w, p) for p in projects))
+        mine = [p["id"] for p in projects]
+        others = [p for p in s.all("SELECT * FROM projects WHERE status='active' ORDER BY id") if p["id"] not in mine]
+        if others:
+            parts.append("Чужие проекты, их работу делают без тебя, со своими не смешивай:\n" + "\n".join(
+                f"- «{p['name']}», ведёт {w.name(p['coordinator'])}. Клиент: {w.idea(p['idea_id'])['customer'][:200]}" for p in others))
 
     if c.role != "priest":
         # во время голосования чужие идеи только сбивают: жители начинают выбирать между ними
@@ -116,7 +123,7 @@ def situation(w: World, c: Character) -> tuple[str, list[int]]:
         if c.role in ("ideas", "coordinator", "analyst"):
             if words := s.all("SELECT text FROM events WHERE actor=? AND kind IN ('idea','motion') AND text LIKE '%тклонен%' "
                               "ORDER BY id DESC LIMIT 12", HUMAN):
-                parts.append("Что отклонил человек, это его вкус и опыт, учитывай:\n" + "\n".join(f"- {x['text'][:250]}" for x in words))
+                parts.append("Что отклонил человек, это его вкус и опыт, учитывай (похожее название ещё не значит, что отклонён твой проект):\n" + "\n".join(f"- {x['text'][:250]}" for x in words))
             if old := s.all("SELECT title, reason FROM ideas WHERE status='rejected' ORDER BY id DESC LIMIT 6"):
                 parts.append("Недавно отвергнуто:\n" + "\n".join(f"- {i['title']}: {i['reason']}" for i in old))
         if lessons := s.all("SELECT * FROM lessons WHERE status='active' ORDER BY id DESC LIMIT 5"):

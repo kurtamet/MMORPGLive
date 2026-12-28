@@ -431,6 +431,7 @@ def invite(w, c, a):
         if (p := led(w, c)) else None)
 def create_task(w, c, a):
     p = w.project(a["project_id"], "active")
+    w.assert_own(p["id"], f"{a['title']} {a['criteria']}")
     if a["assignee"] not in w.team(p["id"]):
         raise Refused("этого персонажа нет в команде проекта")
     if w.store.value("SELECT count(*) FROM tasks WHERE project_id=? AND status IN ('todo','review')", p["id"]) >= 12:
@@ -484,6 +485,7 @@ def finish_task(w, c, a):
                       "without": text("что будет, если не сделать")}
         if (p := my_projects(w, c)) else None)
 def ask_human(w, c, a):
+    w.assert_own(a["project_id"], f"{a['what']} {a['why']}")
     if w.store.value("SELECT count(*) FROM requests WHERE project_id=? AND status='open'", a["project_id"]) >= 5:
         raise Refused("у проекта уже 5 просьб без ответа, дождитесь людей")
     w.ask_human(a["project_id"], c.id, a["kind"], a["what"], a["why"], a["cost"], a["without"])
@@ -495,6 +497,7 @@ def ask_human(w, c, a):
         if (p := [x for x in led(w, c) if len(w.team(x)) > 1 and not w.store.value(
             "SELECT 1 FROM meetings WHERE project_id=? AND tick>?", x, w.store.tick - 5)]) else None)
 def call_meeting(w, c, a):
+    w.assert_own(a["project_id"], a["topic"])
     w.project(a["project_id"], "active")
     w.meeting_wanted = (a["project_id"], a["topic"])
     return "собрание начинается"
