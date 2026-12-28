@@ -5,6 +5,7 @@
 #   ./start.sh check    проверить модель, ленты и песочницу, пока мир запущен
 #   ./start.sh export   выгрузить одобренные примеры для LoRA
 # Другая модель: MODEL=unsloth/Qwen3.5-9B-GGUF:Q4_K_M ./start.sh
+# Модель, которая уже скачана: MODEL=/путь/к/модели.gguf ./start.sh
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -36,13 +37,18 @@ command -v llama-server >/dev/null || need llama.cpp
 mkdir -p data
 
 if ! curl -sf "http://127.0.0.1:$PORT/health" >/dev/null; then
-  ARGS=(-hf "$MODEL" --no-mmproj --host 127.0.0.1 --port "$PORT" -c "$CONTEXT" -np 1 --cache-ram 1024 --jinja)
+  if [ -f "$MODEL" ]; then SOURCE=(-m "$MODEL"); NOTE=""
+  else
+    case "$MODEL" in /*|./*|*.gguf) echo "Нет файла модели: $MODEL"; exit 1 ;; esac
+    SOURCE=(-hf "$MODEL" --no-mmproj); NOTE=" В первый раз она скачивается, это несколько гигабайт."
+  fi
+  ARGS=("${SOURCE[@]}" --host 127.0.0.1 --port "$PORT" -c "$CONTEXT" -np 1 --cache-ram 1024 --jinja)
   ADAPTERS="$(ls lora/*.gguf 2>/dev/null | paste -sd, - || true)"
   if [ -n "$ADAPTERS" ]; then ARGS+=(--lora "$ADAPTERS" --lora-init-without-apply); fi
   llama-server "${ARGS[@]}" >data/model.log 2>&1 &
   SERVER=$!
   trap 'kill "$SERVER" 2>/dev/null || true' EXIT
-  echo "Запускаю модель $MODEL. В первый раз она скачивается, это несколько гигабайт. Журнал: data/model.log"
+  echo "Запускаю модель $MODEL.$NOTE Журнал: data/model.log"
   until curl -sf "http://127.0.0.1:$PORT/health" >/dev/null; do
     kill -0 "$SERVER" 2>/dev/null || { echo "Модель не запустилась:"; tail -20 data/model.log; exit 1; }
     sleep 3
