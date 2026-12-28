@@ -149,7 +149,8 @@ def quoted(w: World, project_id: int, line: str) -> bool:
     if len(mine) < 3:
         return False
     s = w.store
-    ours = [r["what"] for r in s.all("SELECT what FROM requests WHERE project_id=?", project_id)]
+    # в «Вы просили: ... Готово: ...» начало - слова самого человека, наше только после «Готово»
+    ours = [r["what"].partition("Готово:\n")[2] if r["what"].startswith("Вы просили") else r["what"] for r in s.all("SELECT what FROM requests WHERE project_id=?", project_id)]
     ours += [t["result"] or "" for t in s.all("SELECT result FROM tasks WHERE project_id=?", project_id)]
     ours += [f.read_text("utf-8", "replace")[:50_000] for f in w.folder(project_id).rglob("*") if f.is_file()]
     lines = (stems(x) for text in ours for x in re.split(r"[.!?\n]+", text))

@@ -376,6 +376,14 @@ class Work(Case):
         self.do(lead, "take_answer", request_id=1, asks_back=True)
         self.assertEqual(self.s.value("SELECT title FROM tasks"), "Человек просит: Пришлите ещё вопросы для бухгалтера")
 
+    def test_repeated_ask_after_delivery_is_heard(self):
+        p = self.project()
+        lead = p["coordinator"]
+        self.w.ask_human(p["id"], lead, "другое", "Вы просили: нужен список вопросов для интервью\n\nГотово:\nКто проверяет документы?", "б", "в", "г")
+        self.w.human("request", {"id": 1, "done": False, "answer": "Нужен другой список вопросов для интервью"})
+        self.do(lead, "take_answer", request_id=1, asks_back=True)
+        self.assertEqual(self.s.value("SELECT count(*) FROM tasks"), 1)
+
     def test_twin_request_refused(self):
         p = self.project("iskra")
         ask = lambda what: self.do("iskra", "ask_human", project_id=p["id"], kind="разговор с клиентом", what=what, why="б", cost="в", without="г")
