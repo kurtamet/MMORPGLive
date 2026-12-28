@@ -379,10 +379,14 @@ class Work(Case):
     def test_repeated_ask_after_delivery_is_heard(self):
         p = self.project()
         lead = p["coordinator"]
-        self.w.ask_human(p["id"], lead, "другое", "Вы просили: нужен список вопросов для интервью\n\nГотово:\nКто проверяет документы?", "б", "в", "г")
-        self.w.human("request", {"id": 1, "done": False, "answer": "Нужен другой список вопросов для интервью"})
-        self.do(lead, "take_answer", request_id=1, asks_back=True)
-        self.assertEqual(self.s.value("SELECT count(*) FROM tasks"), 1)
+        old = "нужен список вопросов для интервью"
+        for status in ("done", "todo"):
+            self.s.add("tasks", project_id=p["id"], title=f"Человек просит: {old}, перепиши вопросы попроще", for_human=1, assignee=lead, status=status, tick=0)
+        for n, answer in enumerate(("Нужен другой список вопросов для интервью", "Сократи вопросы до пяти, пожалуйста", "Перепиши вопросы попроще"), 1):
+            self.w.ask_human(p["id"], lead, "другое", f"Вы просили: {old}\n\nГотово:\nКто проверяет документы?", "б", "в", "г")
+            self.w.human("request", {"id": n, "done": False, "answer": answer})
+            self.do(lead, "take_answer", request_id=n, asks_back=True)
+            self.assertEqual(self.s.value("SELECT count(*) FROM tasks"), 2 + n, answer)
 
     def test_twin_request_refused(self):
         p = self.project("iskra")

@@ -23,7 +23,7 @@ PROMISE = re.compile(r"\W*(я\s+)?(уже\s+)?(начина|начну|прис�
 FILE_NAME = re.compile(r"[\w./-]+\.(?:md|txt|py|html|css|js|csv|json)\b", re.I)
 # Повелительное, «нужен», «можете» или вопрос: без них в словах человека просьбы нет
 ASKING = re.compile(r"\?|\b(при(шли|сылай)|скинь|скидывай|отправь|дай(те)?\b|давай|с?дела(й|ть)|состав(ь|ить|ляй)|(на|пере|о)?пиши|подготов(ь|ить)|собер|найди|поищи|"
-                    r"посмотри|изучи|проверь|уточни|добавь|исправь|переделай|рассчитай|посчитай|сформулируй|предложи|объясни|покажи|расскажи|попробуй|"
+                    r"посмотри|изучи|проверь|уточни|добавь|исправь|переделай|сократи|упрости|дополни|убери|замени|измени|рассчитай|посчитай|сформулируй|предложи|объясни|покажи|расскажи|попробуй|"
                     r"нуж(ен|на|но|ны)\b|надо\b|жду\b|можешь|можете|прошу|хотелось)", re.I)
 MARKET_PAUSE = 5  # сколько тактов координатор не смотрит на рынок после отказа
 WORK = {"finish_task", "ask_human", "propose_question"}
@@ -157,8 +157,11 @@ def quoted(w: World, project_id: int, line: str) -> bool:
     return any(len(mine & x) / len(mine) >= 0.8 for x in lines)
 
 
-def owe(w: World, c: Character, project_id: int, said: str) -> str:
-    """Просьба человека становится задачей: забыть её нельзя, сдать обещанием тоже."""
+def owe(w: World, c: Character, project_id: int, said: str, again: bool = False) -> str:
+    """Просьба человека становится задачей: забыть её нельзя, сдать обещанием тоже.
+
+    again: человек отвечает на уже сданное, поэтому сходство с прежней просьбой - это правка, а не повтор.
+    """
     if not project_id:
         return ""
     p = w.project(project_id)
@@ -169,8 +172,10 @@ def owe(w: World, c: Character, project_id: int, said: str) -> str:
         return ". Просьбы в его словах нет, задача не нужна"
     mine = stems(asked)
     waiting = w.store.all("SELECT title FROM tasks WHERE project_id=? AND for_human=1 AND status IN ('todo','review')", project_id)
-    if (p["status"] != "active" or same_task(w, project_id, asked, done_since=w.store.tick - 10)
-            or mine and any(mine <= stems(t["title"]) for t in waiting)):  # «где вопросы?» - напоминание, а не новая просьба
+    if p["status"] != "active":
+        return ""
+    if not again and (same_task(w, project_id, asked, done_since=w.store.tick - 10)
+                      or mine and any(mine <= stems(t["title"]) for t in waiting)):  # «где вопросы?» - напоминание, а не новая просьба
         return ""
     w.store.add("tasks", project_id=p["id"], stage=p["stage"], title=f"Человек просит: {asked}", for_human=1, assignee=c.id,
                 criteria="в сдаче сам готовый текст целиком, человек получит именно его", tick=w.store.tick)
@@ -193,7 +198,7 @@ def take_answer(w, c, a):
     if not r:
         raise Refused("этот ответ уже разобран")
     w.store.run("UPDATE requests SET taken=1 WHERE id=?", r["id"])
-    return "ответ разобран" + (owe(w, c, r["project_id"], r["answer"]) if a["asks_back"] else "")
+    return "ответ разобран" + (owe(w, c, r["project_id"], r["answer"], again=r["what"].startswith("Вы просили")) if a["asks_back"] else "")
 
 
 def invites(w, c):
