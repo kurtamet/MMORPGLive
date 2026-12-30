@@ -1,0 +1,7 @@
+name = "Форсаж"
+role = "coordinator"
+title = "Координатор, азартный"
+color = "#ff3b3b"
+model = "main"
+temperature = 0.9
+feeds = []

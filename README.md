@@ -20,6 +20,7 @@
 | Ветка проработки | `section/NN-slug` |
 | Задача | GitHub Issue с меткой `section:*` и чек-листом критериев закрытия |
 | Веха | Milestone «NN · Название» |
+| Первый мир из ИИ-жителей: код и запуск | [world/](world/README.md) |
 | Решения | [DECISIONS.md](DECISIONS.md) — журнал всех принятых решений |
 | Термины | [GLOSSARY.md](GLOSSARY.md) |
 

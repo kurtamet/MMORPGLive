@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Первый мир</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Первый мир</h1>
+  <p id="status" role="status">Подключаюсь</p>
+  <div class="controls">
+    <button id="pause">Пауза</button>
+    <button id="step" hidden>Один такт</button>
+    <button id="letter">Написать жителям</button>
+  </div>
+</header>
+<p id="banner" hidden></p>
+<main>
+  <section id="city" aria-label="Город">
+    <canvas id="map" role="img" aria-label="Карта города: кто где находится"></canvas>
+    <h2>Что происходит</h2>
+    <ol id="log"></ol>
+  </section>
+  <section id="work">
+    <nav id="tabs" aria-label="Разделы"></nav>
+    <div id="panel"></div>
+  </section>
+</main>
+<dialog id="dialog"><form method="dialog" id="form"></form></dialog>
+<div id="toast" role="alert" hidden></div>
+<script src="city.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

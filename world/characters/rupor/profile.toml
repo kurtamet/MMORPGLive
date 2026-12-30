@@ -1,0 +1,11 @@
+name = "Рупор"
+role = "promoter"
+title = "Продвиженец"
+color = "#ff4d8d"
+model = "main"
+temperature = 0.9
+feeds = [
+  "https://habr.com/ru/rss/flows/marketing/articles/",
+  "https://www.producthunt.com/feed",
+  "https://vc.ru/rss",
+]

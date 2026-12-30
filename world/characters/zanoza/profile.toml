@@ -1,0 +1,7 @@
+name = "Заноза"
+role = "tester"
+title = "Тестировщик"
+color = "#c44dff"
+model = "main"
+temperature = 0.4
+feeds = ["https://habr.com/ru/rss/flows/develop/articles/"]

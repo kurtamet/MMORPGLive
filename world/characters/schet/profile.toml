@@ -1,0 +1,10 @@
+name = "Счёт"
+role = "analyst"
+title = "Аналитик"
+color = "#4ecdc4"
+model = "main"
+temperature = 0.4
+feeds = [
+  "https://hnrss.org/frontpage",
+  "https://vc.ru/rss",
+]

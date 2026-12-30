@@ -1,0 +1,7 @@
+name = "Якорь"
+role = "coordinator"
+title = "Координатор, осторожный"
+color = "#5b8cff"
+model = "main"
+temperature = 0.5
+feeds = []
