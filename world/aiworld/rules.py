@@ -35,6 +35,7 @@ class World:
         self.store = store
         self.sandbox = False          # есть ли Docker, выясняет движок при запуске
         self.call_id: int | None = None        # обращение к модели, из которого родилось текущее действие
+        self.experts = None           # платная помощь (experts.Experts), подключает движок
         self.meeting_wanted: tuple[int, str] | None = None
         with store.tx():
             for c in config.characters.values():
@@ -46,7 +47,7 @@ class World:
 
     # --- идеи ---
 
-    def add_idea(self, author: str, title: str, customer: str, pain: str, solution: str, test: str, sources=()) -> int:
+    def add_idea(self, author: str, title: str, customer: str, pain: str, solution: str, test: str, sources=(), form="", edge="") -> int:
         s = self.store
         with s.tx():
             if s.value("SELECT 1 FROM ideas WHERE lower(title)=lower(?)", title):
@@ -57,7 +58,7 @@ class World:
                 if min(len(words), len(other)) > 1 and len(words & other) / min(len(words), len(other)) > 0.6:
                     raise Refused(f"название почти как у «{i['title']}», их будут путать. Придумай другое")
             idea = s.add("ideas", author=author, title=title, customer=customer, pain=pain, solution=solution,
-                         test=test, sources=list(sources), tick=s.tick)
+                         test=test, sources=list(sources), form=form, edge=edge, tick=s.tick)
             s.event(author, "idea", f"Новая идея: {title}", place="market", idea_id=idea)
         return idea
 
@@ -91,7 +92,36 @@ class World:
                   f"Идею закрыли: {reason}", idea_id)
             s.event(who, "idea", f"Идея «{idea['title']}» отклонена: {reason}", idea_id=idea_id)
             if idea["author"] in self.config.characters:
-                s.send(idea["author"], who, f"Идея «{idea['title']}» отклонена: {reason}")
+                s.send(idea["author"], who, f"Идея «{idea['title']}» закрыта: {reason}. Это не провал: время уйдёт на более сильную. {self.closed_count()}")
+
+    def closed_count(self) -> str:
+        n = (self.store.value("SELECT count(*) FROM ideas WHERE status='rejected'")
+             + self.store.value("SELECT count(*) FROM projects WHERE status='closed'"))
+        return f"Город уже проверил и отсеял {n}, с каждым разом следующая точнее."
+
+    # --- очередь проектов: качество важнее количества ---
+
+    def load(self) -> int:
+        """Сколько проектов идёт и ждёт очереди."""
+        return self.store.value("SELECT count(*) FROM projects WHERE status IN ('active','waiting')")
+
+    def balance(self) -> None:
+        """Одновременно идёт не больше max_active_projects. Лишние ждут, освободилось место - идёт следующий."""
+        s, limit = self.store, self.config.world["max_active_projects"]
+        with s.tx():
+            chosen = s.get("focus")
+            order = lambda p: (p["id"] != chosen, p["id"])
+            active = sorted(s.all("SELECT * FROM projects WHERE status='active'"), key=order)
+            waiting = sorted(s.all("SELECT * FROM projects WHERE status='waiting'"), key=order)
+            moves = [(p, "waiting") for p in active[limit:]] + [(p, "active") for p in waiting[:max(0, limit - len(active))]]
+            for p, status in moves:
+                s.run("UPDATE projects SET status=?, checked=? WHERE id=?", status, s.tick, p["id"])
+                text = (f"Проект «{p['name']}» ждёт очереди: сейчас город занят другим" if status == "waiting"
+                        else f"Подошла очередь проекта «{p['name']}», беритесь за него")
+                s.event("город", "project", text, place="offices", idea_id=p["idea_id"], project_id=p["id"])
+                for char in self.team(p["id"]):
+                    s.send(char, "город", text)
+            s.run("UPDATE projects SET checked=? WHERE status='active' AND checked IS NULL", s.tick)
 
     def least_busy_coordinator(self) -> str:
         load = {c.id: self.store.value("SELECT count(*) FROM projects WHERE coordinator=? AND status='active'", c.id)
@@ -102,18 +132,20 @@ class World:
         s = self.store
         with s.tx():
             idea = self.idea(idea_id)
-            if s.value("SELECT 1 FROM projects WHERE idea_id=? AND status='active'", idea_id):
-                raise Refused("по этой идее уже идёт проект")
+            if s.value("SELECT 1 FROM projects WHERE idea_id=? AND status IN ('active','waiting','paused')", idea_id):
+                raise Refused("по этой идее уже есть проект")
             coordinator = idea["coordinator"] or self.least_busy_coordinator()
+            busy = s.value("SELECT count(*) FROM projects WHERE status='active'") >= self.config.world["max_active_projects"]
             project = s.add("projects", idea_id=idea_id, name=idea["title"], coordinator=coordinator,
-                            stage=self.config.stages[0]["id"], tick=s.tick)
+                            stage=self.config.stages[0]["id"], status="waiting" if busy else "active", checked=s.tick, tick=s.tick)
             s.add("members", project_id=project, char=coordinator, role="координатор", status="in")
             s.run("UPDATE ideas SET status='project', coordinator=? WHERE id=?", coordinator, idea_id)
             s.run("UPDATE motions SET status='cancelled', outcome='Решено без голосования' "
                   "WHERE idea_id=? AND status='open'", idea_id)
             s.event(who, "project", f"Открыт проект «{idea['title']}», ведёт {self.name(coordinator)}",
                     place="offices", idea_id=idea_id, project_id=project)
-            s.send(coordinator, who, f"Проект «{idea['title']}» открыт, ты его ведёшь. Собери команду и поставь первые задачи.")
+            s.send(coordinator, who, f"Проект «{idea['title']}» открыт, ты его ведёшь. "
+                   + ("Он ждёт очереди: город доделывает другой." if busy else "Собери команду и поставь первые задачи."))
         return project
 
     # --- проекты ---
@@ -165,15 +197,16 @@ class World:
     def close_project(self, project_id: int, who: str, reason: str) -> None:
         s = self.store
         with s.tx():
-            p = self.project(project_id, "active", "paused")
+            p = self.project(project_id, "active", "paused", "waiting")
             s.run("UPDATE projects SET status='closed' WHERE id=?", project_id)
             s.run("UPDATE tasks SET status='cancelled' WHERE project_id=? AND status IN ('todo','review')", project_id)
             s.run("UPDATE requests SET status='cancelled' WHERE project_id=? AND status='open'", project_id)
             s.run("UPDATE motions SET status='cancelled', outcome=? WHERE project_id=? AND status='open'",
                   f"Проект закрыт: {reason}", project_id)
-            s.event(who, "project", f"Проект «{p['name']}» закрыт: {reason}", idea_id=p["idea_id"], project_id=project_id)
+            s.event(who, "project", f"Проект «{p['name']}» закрыт, проверка дала ответ: {reason}. {self.closed_count()}", idea_id=p["idea_id"], project_id=project_id)
             for char in self.team(project_id):
-                s.send(char, who, f"Проект «{p['name']}» закрыт: {reason}")
+                s.send(char, who, f"Проект «{p['name']}» закрыт: {reason}. Хорошая работа: вы узнали это дёшево, место освободилось для более сильного.")
+            self.balance()
 
     def fact(self, project_id: int, metric: str) -> float:
         value = self.store.value(
@@ -194,7 +227,7 @@ class World:
                 s.run("UPDATE projects SET status='graduated' WHERE id=?", project_id)
                 text = f"Проект «{p['name']}» прошёл все этапы и выходит в самостоятельную жизнь"
             else:
-                s.run("UPDATE projects SET stage=? WHERE id=?", following["id"], project_id)
+                s.run("UPDATE projects SET stage=?, checked=?, stale=0 WHERE id=?", following["id"], s.tick, project_id)
                 text = f"Проект «{p['name']}» перешёл на этап «{following['name']}»"
             s.event(who, "stage", text, place="offices", idea_id=p["idea_id"], project_id=project_id)
             for char in self.team(project_id):
@@ -340,10 +373,13 @@ class World:
                 answer, done = need("answer"), bool(a.get("done"))
                 s.run("UPDATE requests SET status=?, answer=?, taken=0 WHERE id=?", "done" if done else "declined", answer, r["id"])
                 word = "выполнена" if done else "отклонена"
+                if len(answer) > 600:  # ответы на анкету и длинные заметки жители читают как файл
+                    (folder := self.folder(r["project_id"]) / "answers").mkdir(exist_ok=True)
+                    (folder / f"{r['id']}.txt").write_text(f"Ответ человека на просьбу: {r['what']}\n\n{answer}\n", "utf-8")
                 s.event(HUMAN, "human", f"Просьба {word}: {r['what']} Ответ: {answer}", project_id=r["project_id"])
                 s.send(r["char"], HUMAN, f"Твоя просьба «{r['what']}» {word}. Ответ: {answer}")
             elif command == "fact":
-                p = self.project(num("project_id"), "active", "paused")
+                p = self.project(num("project_id"), "active", "paused", "waiting")
                 stage = next((x for x in self.config.stages if x["metric"] == a.get("metric")), None)
                 if not stage:
                     raise Refused("нет такого показателя")
@@ -369,18 +405,32 @@ class World:
                 for char in {t["assignee"], self.project(t["project_id"])["coordinator"]}:
                     s.send(char, HUMAN, f"Задача «{t['title']}» отменена: {reason}")
             elif command == "project_revote":
-                p = self.project(num("id"), "active", "paused")
+                p = self.project(num("id"), "active", "paused", "waiting")
                 self.close_project(p["id"], HUMAN, "голосуем заново")
                 s.run("UPDATE ideas SET status='voting', reason=NULL WHERE id=?", p["idea_id"])
                 self.open_motion("start", p["coordinator"], f"запустить проект «{p['name']}»",
                                  reason or "Человек попросил проголосовать ещё раз.", idea_id=p["idea_id"])
+            elif command == "project_focus":
+                p = self.project(num("id"), "active", "waiting", "paused")
+                s.set("focus", p["id"])
+                s.run("UPDATE projects SET status='active', checked=? WHERE id=?", s.tick, p["id"])
+                s.event(HUMAN, "human", f"Главный проект города сейчас: «{p['name']}»", idea_id=p["idea_id"], project_id=p["id"])
+                self.balance()
+            elif command == "idea_verify":
+                idea = self.idea(num("id"))
+                s.set("verify", list(dict.fromkeys([*s.get("verify", []), idea["id"]])))
+                s.event(HUMAN, "human", f"Просит проверить у сильной модели: «{idea['title']}»", idea_id=idea["id"])
             elif command in ("project_pause", "project_resume"):
                 pausing = command == "project_pause"
                 p = self.project(num("id"), "active" if pausing else "paused")
-                s.run("UPDATE projects SET status=? WHERE id=?", "paused" if pausing else "active", p["id"])
+                s.run("UPDATE projects SET status=?, checked=? WHERE id=?", "paused" if pausing else "active", s.tick, p["id"])
+                if not pausing:
+                    s.set("focus", p["id"])
+                self.balance()
                 s.event(HUMAN, "human", f"Проект «{p['name']}» {'на паузе' if pausing else 'продолжается'}", project_id=p["id"])
             elif command == "project_advance":
                 self.advance(num("id"), HUMAN)
+                self.balance()
             elif command == "letter":
                 text, to = need("text"), need("to")
                 targets = list(self.config.characters) if to == "all" else [to]

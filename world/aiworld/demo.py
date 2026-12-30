@@ -12,7 +12,7 @@ from .llm import Answer
 
 # Чем больше вес, тем охотнее выбирается: так за десяток тактов видны все этапы.
 WEIGHTS = {
-    "vote": 50, "reply_human": 50, "take_answer": 50, "search": 20, "answer_invite": 50, "review": 50, "analyze": 50, "propose_start": 30, "pick_idea": 25,
+    "vote": 50, "reply_human": 50, "take_answer": 50, "judge_improvement": 40, "check_project": 40, "measure_demand": 25, "open_source": 8, "propose_improvement": 5, "make_survey": 1, "search": 20, "answer_invite": 50, "review": 50, "analyze": 50, "propose_start": 30, "pick_idea": 25,
     "invite": 12, "finish_task": 12, "create_task": 6, "write_file": 3, "ask_human": 1, "call_meeting": 2,
     "propose_stage": 30, "propose_idea": 3, "say": 4, "go": 3, "message": 1, "rest": 1, "remember": 1,
     "propose_close": 0.05, "propose_question": 0.3, "drop_idea": 2, "cancel_task": 0.3,
@@ -59,7 +59,7 @@ class DemoClient:
             items = spec["items"]
             if "enum" in items:
                 return r.sample(items["enum"], min(3, len(items["enum"])))
-            return [self.fill(items, action)]
+            return [f"{self.fill(items, action)} {n}" if items.get("type") == "string" else self.fill(items, action) for n in range(max(1, spec.get("minItems", 1)))]
         if kind == "number":
             return round(NUMBERS.get(key, 1) * r.uniform(0.7, 1.3), 2)
         if kind == "boolean":

@@ -33,6 +33,7 @@ class Config:
     models: dict
     search: dict
     sandbox: dict
+    experts: dict
     stages: list[dict]
     characters: dict[str, Character]
 
@@ -86,6 +87,7 @@ def load(root: Path, data_dir: str | None = None) -> Config:
         models=raw["models"],
         search=raw.get("search", {}),
         sandbox=raw.get("sandbox", {}),
+        experts=raw.get("experts", {}),
         stages=raw["stages"],
         characters=characters,
     )

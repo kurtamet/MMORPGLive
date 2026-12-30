@@ -26,6 +26,10 @@ def many(options, hint: str = "", limit: int = 8, least: int = 0) -> dict:
     return {"type": "array", "items": {"enum": list(options)}, "minItems": least, "maxItems": limit, "description": hint}
 
 
+def lines(hint: str, least: int = 1, limit: int = 8, size: int = 200) -> dict:
+    return {"type": "array", "items": text("", size), "minItems": least, "maxItems": limit, "description": hint}
+
+
 def flag(hint: str) -> dict:
     return {"type": "boolean", "description": hint}
 

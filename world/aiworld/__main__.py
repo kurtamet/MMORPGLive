@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 from . import config as configs
 from . import outside, web
 from .engine import Engine, wait_forever
+from .experts import ExpertError, Experts, load_keys
 from .llm import BadAnswer, ModelDown
 from .schema import obj, text
 from .store import Store
@@ -72,7 +73,23 @@ def check(config, args) -> int:
             print(f"лента {feed}: материалов {len(outside.read_feed(feed))}")
         except (OSError, ValueError, SyntaxError) as e:
             print(f"лента {feed}: не читается ({e}); если так каждый раз, замените её в profile.toml")
-    print("поиск: " + (config.search.get("url") or "Hacker News и GitHub; для всего интернета укажите свой SearXNG"))
+    experts = Experts(config.experts, Store(config.data_dir / "world.db"))
+    for name, title in (("helper", "советник и поиск"), ("judge", "проверка идей"), ("demand", "число запросов")):
+        s = config.experts.get(name)
+        if not s:
+            continue
+        if not experts.ready(name):
+            print(f"{title}: не подключено, в keys.env нет {', '.join(s['keys'])}")
+        elif name == "demand":
+            print(f"{title}: ключ есть, проверится при первом измерении")
+        else:
+            try:
+                experts.ask(name, "проверка связи", "Отвечай одним словом.", "Напиши слово «готово».")
+                print(f"{title}: {s['model']} отвечает, сегодня потрачено {experts.spent(name):.4f} из {s['usd_per_day']} USD")
+            except ExpertError as e:
+                good = False
+                print(f"{title}: НЕ РАБОТАЕТ: {e}")
+    print("простой поиск: " + (config.search.get("url") or "Hacker News и GitHub; для всего интернета укажите свой SearXNG"))
     if config.sandbox.get("enabled"):
         if outside.docker_ready():
             pulled = subprocess.run(["docker", "pull", "-q", config.sandbox["image"]], capture_output=True, text=True)
@@ -116,6 +133,7 @@ def main() -> int:
     commands.add_parser("export", help="выгрузить одобренные примеры для LoRA")
     args = parser.parse_args()
     demo = getattr(args, "demo", False)
+    load_keys(args.root / "keys.env")
     config = configs.load(args.root, args.data or ("data-demo" if demo else None))
     return {"run": run, "check": check, "export": export}[args.command](config, args)
 

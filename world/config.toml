@@ -8,6 +8,11 @@ steps_per_turn = 4            # сколько действий подряд м�
 max_calls_per_day = 5000      # предохранитель от зацикливания и трат, если модель платная
 idea_ttl = 40                 # через сколько тактов невыбранная идея уходит в архив
 max_new_ideas = 12            # больше невыбранных идей доска не держит
+max_new_ideas_busy = 2        # а пока город занят проектом, столько
+max_active_projects = 1       # сколько проектов идёт сразу, остальные ждут очереди
+check_every = 15              # раз в сколько тактов координатор сверяет проект с тем, что узнали
+max_open_requests = 3         # столько просьб к человеку может ждать одновременно
+max_requests_per_10_ticks = 3 # и столько новых за 10 тактов
 max_projects_per_character = 3
 priest_every = 10             # раз в сколько тактов жрец разбирает события
 
@@ -41,8 +46,54 @@ extra = { chat_template_kwargs = { enable_thinking = false } }
 # ...и model = "second" в profile.toml нужного персонажа
 
 [search]
-# Адрес своего SearXNG (с включённым форматом json). Пусто - ищем на Hacker News и GitHub.
+# Запасной поиск, когда советник ниже не подключён. Адрес своего SearXNG (с включённым форматом json).
+# Пусто - ищем на Hacker News и GitHub.
 url = ""
+
+# Платная помощь. Работает, только если ключи лежат в файле keys.env рядом с этим (он не попадает в git).
+# Перед каждым запросом мир считает его самую высокую цену и не отправит, если лимит будет превышен.
+[experts]
+usd_per_month = 15.0          # на всё вместе
+
+# Поиск в интернете и советы. Поиск у DeepSeek входит в цену токенов.
+# Цены указаны для часов пик, поэтому настоящий расход ниже.
+[experts.helper]
+url = "https://api.deepseek.com/anthropic"
+model = "deepseek-flash"
+keys = ["DEEPSEEK_API_KEY"]
+usd_in = 0.30                 # за миллион токенов
+usd_out = 1.20
+usd_per_day = 0.5
+max_tokens = 3000
+timeout = 180
+pause = 5                     # житель просит совета не чаще, чем раз в столько тактов
+search_tool = "deepseek_web_search"
+search_name = "deepseek_web_search"
+extra = { thinking = { type = "disabled" } }
+
+# Проверка разобранной идеи перед голосованием. claude-sonnet-5-6 вдвое дешевле: usd_in = 2, usd_out = 10.
+[experts.judge]
+url = "https://api.anthropic.com"
+model = "claude-opus-5-6"
+keys = ["ANTHROPIC_API_KEY"]
+usd_in = 4.0
+usd_out = 20.0
+usd_per_search = 0.01
+usd_per_day = 1.5
+max_tokens = 12000
+timeout = 600
+searches = 5
+search_limit = true
+search_tool = "web_search_20260318"
+search_name = "web_search"
+extra = { output_config = { effort = "medium" } }
+
+# Сколько раз в месяц ищут фразу в Google (DataForSEO). Без ключа вместо этого просмотры Википедии, это слабый признак.
+[experts.demand]
+url = "https://api.dataforseo.com/v3/keywords_data/google_ads/search_volume/live"
+keys = ["DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD"]
+usd_per_request = 0.09
+usd_per_day = 0.5
 
 [sandbox]
 # Запуск кода персонажей в Docker без сети. Если Docker нет, действие недоступно.
@@ -54,11 +105,11 @@ timeout = 60
 # Факты вносит только человек: модель не может сама объявить, что ей заплатили.
 [[stages]]
 id = "pain"
-name = "Боль"
-goal = "Доказать, что у конкретных людей есть эта проблема. Подготовить гипотезы, сценарий интервью, список мест, где искать собеседников, разбор конкурентов. Сами интервью проводит человек по вашей просьбе."
-metric = "interviews"
-metric_name = "интервью, подтвердивших боль"
-target = 10
+name = "Спрос"
+goal = "Доказать данными, что за решение готовы платить: сколько людей это ищут, кто уже берёт за это деньги и на что жалуются их клиенты, что ответили на анкету. Одно интервью - одно мнение, на него не опираемся. Не доказали - закрываем."
+metric = "proofs"
+metric_name = "доказательств спроса, которые принял человек"
+target = 3
 [[stages]]
 id = "promise"
 name = "Обещание"

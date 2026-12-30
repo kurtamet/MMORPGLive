@@ -63,28 +63,37 @@ const more = (id, title, ...inside) => h('details', { id: 'd-' + id }, h('summar
 const rows = pairs => h('dl', {}, pairs.filter(x => x[1]).flatMap(([a, b]) => [h('dt', { textContent: a }), h('dd', { textContent: b })]));
 const empty = text => h('p', { className: 'item dim', textContent: text });
 const item = (title, ...rest) => h('article', { className: 'item' }, h('h3', { textContent: title }), ...rest);
-const actions = (...list) => h('div', { className: 'actions' }, list);
+const actions = (...list) => h('div', { className: 'actions' }, list.filter(Boolean));
 
 const IDEA = { new: 'на рынке', picked: 'у аналитика', analyzed: 'разобрана', voting: 'голосование', project: 'стала проектом', rejected: 'отклонена', archived: 'в архиве' };
 const TASK = { todo: 'в работе', review: 'на проверке', done: 'принята', stuck: 'нужен человек', cancelled: 'отменена' };
-const PROJECT = { active: 'идёт', paused: 'на паузе', closed: 'закрыт', graduated: 'выпустился' };
+const PROJECT = { active: 'идёт', waiting: 'ждёт очереди', paused: 'на паузе', closed: 'закрыт', graduated: 'выпустился' };
 const MOTION = { open: 'идёт', passed: 'принято', failed: 'отклонено', cancelled: 'отменено' };
 const VOTE = { yes: 'за', no: 'против', abstain: 'воздерживается' };
 const REQUEST = { done: 'сделано', declined: 'отказ', cancelled: 'отменена', open: 'ждёт' };
+
+const EXPERT = { helper: 'поиск и советы', judge: 'проверка идей', demand: 'число запросов' };
+const link = s => h('li', {}, h('a', { href: s.url, target: '_blank', rel: 'noreferrer noopener', textContent: s.title }));
+const canVerify = () => state.experts.some(e => e.name === 'judge' && e.ready);
+const verify = id => canVerify() && btn('Проверить сильной моделью', async () => { if (await send('idea_verify', { id })) toast('Проверим в конце такта, результат появится у идеи.'); });
 
 function ideaView(i) {
   const a = i.analysis;
   const money = r => `через год клиентов ${r.clients_12m}, на счёте ${r.cash_12m} USD, вложить ${r.need_money} USD, ` +
     (r.ltv_cac === null ? 'привлечение бесплатное' : `LTV/CAC ${r.ltv_cac}`);
-  const open = i.status !== 'project';
+  const open = i.status !== 'project', c = i.check;
   const live = ['new', 'picked', 'analyzed', 'voting'].includes(i.status);
   return item(i.title, p(`${who(i.author)}, ${IDEA[i.status]}` + (i.coordinator ? `, ведёт ${who(i.coordinator)}` : ''), 'dim'),
-    rows([['Клиент', i.customer], ['Боль', i.pain], ['Решение', i.solution], ['Проверка', i.test], ['Причина', i.reason]]),
-    a && more('idea' + i.id, `Разбор: ${a.verdict}`, rows([['Вывод', a.summary], ['Аналоги', a.rivals], ['Главный риск', a.risk], ['Откуда числа', a.basis],
+    rows([['Клиент', i.customer], ['Боль', i.pain], ['Решение', i.solution], ['Что это', i.form], ['Чем лучше ChatGPT и других', i.edge], ['Проверка', i.test], ['Причина', i.reason]]),
+    a && more('idea' + i.id, `Разбор: ${a.verdict}`, rows([['Вывод', a.summary], ['Аналоги', a.rivals], ['Рынок', a.market], ['Чем мы лучше', a.edge], ['Против большой модели', a.vs_llm], ['Главный риск', a.risk], ['Откуда числа', a.basis],
       ['Базовый расчёт', money(a.result.base)], ['Если хуже', money(a.result.worse)]])),
-    i.sources.length > 0 && more('src' + i.id, 'Откуда идея', h('ul', {}, i.sources.map(s =>
-      h('li', {}, h('a', { href: s.url, target: '_blank', rel: 'noreferrer noopener', textContent: s.title }))))),
+    c && more('check' + i.id, `Проверка сильной моделью: ${c.verdict}, ${c.score} из 10`, rows([['Сила', c.body.strongest], ['Слабость', c.body.weakest], ['Аналоги', c.body.rivals],
+      ['Рынок', c.body.market], ['Против большой модели', c.body.vs_llm], ['Совет', c.body.advice], ['Дешёвый тест', c.body.test]]), h('ul', {}, c.sources.map(link))),
+    i.research.length > 0 && more('research' + i.id, `Исследование (${i.research.length})`, i.research.map(r => rows([[`${r.kind}: ${r.query}`, r.result]]))),
+    i.sources.length > 0 && more('src' + i.id, 'Откуда идея', h('ul', {}, i.sources.map(link))),
+    !open && canVerify() && actions(verify(i.id)),
     open && actions(
+      verify(i.id),
       btn('Запустить проект', () => ask(`Запустить «${i.title}» без голосования?`, [{ name: 'reason', label: 'Почему она вам нравится (жрец это запишет)', optional: true }],
         'Запустить', f => send('idea_approve', { id: i.id, ...f })), 'go'),
       live && btn('Отклонить', () => ask(`Отклонить «${i.title}»`, [{ name: 'reason', label: 'Причина, её увидят жители' }],
@@ -108,7 +117,7 @@ function requestView(r) {
 }
 function projectView(x) {
   const n = state.stages.findIndex(s => s.id === x.stage), stage = state.stages[n];
-  const works = ['active', 'paused'].includes(x.status);
+  const works = ['active', 'paused', 'waiting'].includes(x.status);
   return item(x.name, p(`${PROJECT[x.status]}, этап ${n + 1} из ${state.stages.length}: ${stage.name}`, 'dim'),
     works && h('div', {}, p(`${stage.metric_name}: ${x.value} из ${stage.target}`),
       h('progress', { max: stage.target, value: x.value, ariaLabel: stage.metric_name })),
@@ -116,6 +125,8 @@ function projectView(x) {
     x.tasks.length > 0 && more('tasks' + x.id, `Задачи (${x.tasks.length})`, x.tasks.map(t => h('div', {},
       p(`${t.title}\n${who(t.assignee)}, ${TASK[t.status]}`), rows([['Готово, когда', t.criteria], ['Результат', t.result], [t.reviewer ? 'Проверка, ' + who(t.reviewer) : t.review ? 'Причина' : '', t.review]]),
       works && ['todo', 'review', 'stuck'].includes(t.status) && actions(btn('Отменить задачу', () => ask(`Отменить «${t.title}»`, [{ name: 'reason', label: 'Причина, её увидит команда' }], 'Отменить задачу', f => send('task_cancel', { id: t.id, ...f }), true), 'no'))))),
+    x.improvements.length > 0 && more('better' + x.id, `Как усилить (${x.improvements.length})`, x.improvements.map(m =>
+      rows([[`${m.title} (${m.kind}, ${who(m.author)})`, `${m.what}\nПочему: ${m.why}\n${m.status === 'new' ? 'Ждёт решения координатора' : (m.status === 'taken' ? 'Взяли: ' : 'Не взяли: ') + m.reason}`]]))),
     x.files.length > 0 && more('files' + x.id, `Файлы (${x.files.length})`, h('div', { className: 'actions' }, x.files.map(f => btn(f, () => openFile(x.id, f))))),
     x.meetings.length > 0 && more('meet' + x.id, 'Собрания', x.meetings.map(m => p(`Такт ${m.tick}. ${m.topic}\n${m.summary}`))),
     x.facts.length > 0 && more('facts' + x.id, 'Факты', h('ul', {}, x.facts.map(f => h('li', { textContent: `${state.stages.find(s => s.metric === f.metric)?.metric_name}: ${f.value}. ${f.note}` })))),
@@ -124,7 +135,8 @@ function projectView(x) {
         { name: 'metric', label: 'Показатель', options: [[stage.metric, stage.metric_name], ...state.stages.filter((s, i, all) => s.metric !== stage.metric && all.findIndex(o => o.metric === s.metric) === i).map(s => [s.metric, s.metric_name])] },
         { name: 'value', label: 'Сколько всего на сегодня', line: true, type: 'number' }, { name: 'note', label: 'Чем подтверждается' }],
       'Записать', f => send('fact', { project_id: x.id, ...f })), 'go'),
-      x.status === 'active' ? btn('Пауза', () => send('project_pause', { id: x.id })) : btn('Продолжить', () => send('project_resume', { id: x.id })),
+      x.status === 'waiting' && btn('Взять в работу сейчас', () => ask(`Сделать «${x.name}» главным?`, [], 'Взять в работу', () => send('project_focus', { id: x.id })), 'go'),
+      x.status === 'waiting' ? null : x.status === 'active' ? btn('Пауза', () => send('project_pause', { id: x.id })) : btn('Продолжить', () => send('project_resume', { id: x.id })),
       x.status === 'active' && btn('Следующий этап', () => ask('Перевести на следующий этап без голосования?', [], 'Перевести', () => send('project_advance', { id: x.id }))),
       btn('Переголосовать', () => ask(`Закрыть «${x.name}» и проголосовать за идею заново?`, [{ name: 'reason', label: 'Что жителям стоит учесть', optional: true }], 'Голосовать заново', f => send('project_revote', { id: x.id, ...f }))),
       btn('Закрыть', () => ask(`Закрыть «${x.name}»`, [{ name: 'reason', label: 'Причина, её увидит команда' }], 'Закрыть проект', f => send('project_close', { id: x.id, ...f }), true), 'no')));
@@ -145,7 +157,7 @@ const TABS = {
       l.replies.length ? h('div', {}, l.replies.map(r => p(`${who(r.char)}: ${r.text}`))) : p('Ответов пока нет, жители отвечают в свой ход.', 'dim'))));
     return list.length ? list : [empty('Сейчас от вас ничего не нужно. Можно посмотреть идеи и запустить понравившуюся.')];
   }],
-  ideas: ['Идеи', () => [actions(btn('Предложить свою', newIdea)), ...(state.ideas.length ? state.ideas.map(ideaView) : [empty('Рынок пока пуст.')])]],
+  ideas: ['Идеи', () => [actions(btn('Предложить свою', newIdea)), p('Помощь извне: ' + state.experts.map(e => `${EXPERT[e.name]} ${e.ready ? `${e.today.toFixed(2)} из ${e.limit} USD сегодня` : 'не подключено'}`).join(', ') + `. За месяц ${state.month.spent.toFixed(2)} из ${state.month.limit} USD.`, 'dim'), ...(state.ideas.length ? state.ideas.map(ideaView) : [empty('Рынок пока пуст.')])]],
   projects: ['Проекты', () => state.projects.length ? state.projects.map(projectView) : [empty('Проектов ещё нет. Они появятся после первого голосования.')]],
   votes: ['Решения', () => {
     const past = [...state.motions.filter(m => m.status !== 'open').map(motionView), ...state.requests.filter(r => r.status !== 'open').map(requestView)];

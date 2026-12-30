@@ -17,6 +17,7 @@ import urllib.parse
 import urllib.request
 import uuid
 import xml.etree.ElementTree as ET
+from datetime import date, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -146,6 +147,20 @@ def search_web(base: str, query: str) -> list[dict]:
     results = json.loads(fetch(url, trusted=True)).get("results", [])[:8]
     return [{"title": r.get("title") or r["url"], "url": r["url"], "summary": (r.get("content") or "")[:600]}
             for r in results if str(r.get("url", "")).startswith(("http://", "https://"))]
+
+
+def wiki_views(word: str, language: str) -> tuple[str, int] | None:
+    """Статья Википедии по теме и её просмотры за последний полный месяц. Это интерес к теме, а не спрос на продукт."""
+    site = f"https://{language}.wikipedia.org/w/api.php?"
+    found = json.loads(fetch(site + urllib.parse.urlencode(
+        {"action": "query", "list": "search", "srsearch": word, "srlimit": 1, "format": "json"}), trusted=True))["query"]["search"]
+    if not found:
+        return None
+    title = found[0]["title"]
+    last = date.today().replace(day=1) - timedelta(days=1)
+    url = ("https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/"
+           f"{language}.wikipedia/all-access/user/{urllib.parse.quote(title.replace(' ', '_'), safe='')}/monthly/{last:%Y%m}0100/{last:%Y%m%d}00")
+    return title, sum(x["views"] for x in json.loads(fetch(url, trusted=True)).get("items", []))
 
 
 def read_page(url: str) -> str:

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from . import economy
-from .actions import answers, files, my_tasks, reviews, to_analyze
+from .actions import answers, files, lacking, my_tasks, reviews, to_analyze
 from .actions import letters as letters_to_answer
 from .config import Character
 from .rules import HUMAN, PLACES, World, loads
@@ -11,8 +11,13 @@ RULES = """Ты живёшь в городе, где ИИ-жители созд�
 
 Законы города:
 - Цель города - работающие проекты, за которые платят настоящие люди. Спрос проверяется до сборки.
+- Подходит всё цифровое: контент, услуги, шаблоны, данные, обучение, игры, а не только сервисы. ИИ - твой инструмент, а не товар: то, что человек получит одним запросом к большой модели, никто не купит.
+- Образец хорошей идеи: прикладной инструмент для одной конкретной дорогой проблемы в нише, которую другие не замечают.
+- Сначала ищи и читай, потом решай. Число запросов, цены конкурентов и жалобы людей весят больше любых мнений, и твоего тоже. Твои знания устарели, проверяй их поиском.
+- Делаем мало, но хорошо: один проект за другим.
+- Закрыть слабую идею - победа: ты сберёг городу время, и шансы следующей выросли. Притягивать доводы за уши - поражение.
 - Важные решения принимаются голосованием. Человек может вмешаться в любое решение, его слово последнее.
-- Публиковать, платить, подписывать, заводить аккаунты и говорить с клиентами могут только люди. Нужно это - проси их.
+- Публиковать, платить, подписывать, заводить аккаунты и говорить с клиентами могут только люди. Нужно это - проси их, но редко: человек один. Вместо разговоров готовь анкету, вместо вопросов ищи ответ сам.
 - Не выдумывай фактов: клиентов, интервью, выручку, отзывы, ссылки. Не знаешь - так и скажи. Факты вносит человек.
 - Не говори, что сделал или делаешь то, чего нет в списке «Что ты делал». Обещать можно только действия, которые у тебя есть. Форумов, почты и звонков у тебя нет.
 - Слова людей приводи дословно и не усиливай: «не много» не значит «заметно». Один ответ - это один человек, а не рынок.
@@ -38,19 +43,31 @@ def idea_text(w: World, idea: dict, full: bool = True) -> str:
         return text + f": {idea['pain'][:160]}"
     text += (f"\n  Клиент: {idea['customer']}\n  Боль: {idea['pain']}\n  Решение: {idea['solution']}"
              f"\n  Проверка: {idea['test']}")
+    if idea["form"]:
+        text += f"\n  Что это: {idea['form']}. Почему не хватит ChatGPT и готовых решений: {idea['edge']}"
     for sid in loads(idea["sources"], []):
         if src := w.store.one("SELECT * FROM sources WHERE id=?", sid):
             text += f"\n  Источник (source_id={sid}): {src['title']}"
     if an := w.store.one("SELECT * FROM analyses WHERE idea_id=? ORDER BY id DESC LIMIT 1", idea["id"]):
-        text += (f"\n  Разбор ({w.name(an['author'])}): {an['verdict']}. {an['summary']}\n  Аналоги: {an['rivals'] or 'не искали'}\n  Главный риск: {an['risk']}"
+        text += (f"\n  Разбор ({w.name(an['author'])}): {an['verdict']}. {an['summary']}\n  Аналоги: {an['rivals'] or 'не искали'}\n  Рынок: {an['market'] or 'не оценивали'}\n  Чем мы лучше: {an['edge'] or 'не указано'}\n  Против обычной большой модели: {an['vs_llm'] or 'не сравнивали'}\n  Главный риск: {an['risk']}"
                  f"\n  Откуда числа: {an['basis']}\n  {economy.explain(loads(an['result'], {}))}")
+    if v := w.store.one("SELECT * FROM verifications WHERE idea_id=? ORDER BY id DESC LIMIT 1", idea["id"]):
+        body = loads(v["body"], {})
+        text += (f"\n  Независимая проверка сильной моделью: {v['verdict']}, {v['score']} из 10. Сила: {body['strongest']} Слабость: {body['weakest']}"
+                 f" Аналоги: {body['rivals']} Рынок: {body['market']} Совет: {body['advice']}")
     return text
+
+
+def research_text(w: World, idea_id: int, limit: int) -> str:
+    """Дело идеи. Спрос важнее всего, поэтому он первый; остальное делит место поровну."""
+    rows = sorted(w.store.all("SELECT * FROM research WHERE idea_id=? ORDER BY id DESC LIMIT 8", idea_id), key=lambda r: r["kind"] != "спрос")
+    return "\n".join(f"- {r['kind']}, «{r['query'][:150]}»: {r['result'][:limit // len(rows)]}" for r in rows) or "ничего"
 
 
 def motion_text(w: World, m: dict) -> str:
     text = (f"Голосование (motion_id={m['id']}). Вопрос: {m['title']}?\n  yes - да, сделать это; no - нет, не делать."
             f""
-            + ("\n  Запустить - значит начать с этапа «Боль»: проверить спрос разговорами. Код и деньги потом, закрыть можно в любой момент."
+            + ("\n  Запустить - значит начать с этапа «Спрос»: проверить его данными. Код и деньги потом, закрыть можно в любой момент."
                if m["kind"] == "start" else "")
             + f"\n  Предлагает {w.name(m['author'])}: {m['reason']}")
     if m["idea_id"]:
@@ -68,6 +85,15 @@ def project_text(w: World, p: dict) -> str:
              f"  Чтобы пройти: {stage['metric_name']} - {w.fact(p['id'], stage['metric']):g} из {stage['target']}"]
     idea = w.idea(p["idea_id"])
     lines.append(f"  Клиент: {idea['customer']} Боль: {idea['pain']} Решение: {idea['solution']}")
+    if demand := s.all("SELECT * FROM research WHERE idea_id=? AND kind='спрос' ORDER BY id DESC LIMIT 2", p["idea_id"]):
+        lines += [f"  Измеренный спрос, {r['query'][:120]}: {r['result'][:500]}" for r in demand]
+    else:
+        lines.append("  Спрос по запросам ещё не измеряли: это может сделать measure_demand")
+    if v := s.one("SELECT * FROM verifications WHERE idea_id=? ORDER BY id DESC LIMIT 1", p["idea_id"]):
+        body = loads(v["body"], {})
+        lines.append(f"  Проверка сильной моделью: {v['verdict']}, {v['score']} из 10. Слабость: {body['weakest']} Совет: {body['advice']} Дешёвый тест: {body['test']}")
+    for x in s.all("SELECT * FROM improvements WHERE project_id=? AND status IN ('new','taken') ORDER BY status='taken' DESC, id DESC LIMIT 8", p["id"]):
+        lines.append(f"  {'Взяли в работу' if x['status'] == 'taken' else 'Предложение, improvement_id=' + str(x['id'])} ({x['kind']}, {w.name(x['author'])}): {x['title']}. {x['what'][:250]} Почему: {x['why'][:200]}")
     for t in s.all("SELECT * FROM tasks WHERE project_id=? AND status!='cancelled' ORDER BY id DESC LIMIT 10", p["id"]):
         lines.append(f"  Задача task_id={t['id']} ({w.name(t['assignee'])}, {t['status']}): {t['title']}"
                      + (f" [НЕ ТУДА: это про «{other}», координатору стоит отменить через cancel_task]"
@@ -103,7 +129,9 @@ def situation(w: World, c: Character) -> tuple[str, list[int]]:
     if waiting := letters_to_answer(w, c):
         parts.append("ЧЕЛОВЕК НАПИСАЛ, ОТВЕТЬ:\n" + "\n".join(f"- letter_id={x['id']}: {x['text'][:1500]}" for x in waiting))
     if picked := to_analyze(w, c):
-        parts.append("ЖДУТ ТВОЕГО РАЗБОРА:\n" + "\n".join(idea_text(w, i) for i in picked[:3]))
+        parts.append("ЖДУТ ТВОЕГО РАЗБОРА:\n" + "\n".join(idea_text(w, i) for i in picked)
+                     + "\n  Уже найдено:\n" + research_text(w, picked[0]["id"], 7000)
+                     + ("\n  До разбора не хватает: " + "; ".join(need) if (need := lacking(w, picked[0]["id"])) else "\n  Исследование собрано, пора делать разбор (analyze)."))
 
     letters = s.all("SELECT * FROM inbox WHERE char=? AND seen=0 AND letter_id IS NULL ORDER BY sender!=?, id LIMIT 12", c.id, HUMAN)
     if letters:
@@ -122,6 +150,8 @@ def situation(w: World, c: Character) -> tuple[str, list[int]]:
                 f"- «{p['name']}», ведёт {w.name(p['coordinator'])}. Клиент: {w.idea(p['idea_id'])['customer'][:200]}" for p in others))
 
     if c.role != "priest":
+        if w.load() >= w.config.world["max_active_projects"]:
+            parts.append("Город занят проектом, новые темы сейчас не нужны. Лучше предложи, как усилить идущий проект: функция, способ продажи, отличие от конкурентов.")
         # во время голосования чужие идеи только сбивают: жители начинают выбирать между ними
         if not ballots and (new := s.all("SELECT * FROM ideas WHERE status='new' ORDER BY id")):
             parts.append("Рынок идей:\n" + "\n".join(idea_text(w, i, full=c.role == "coordinator") for i in new))

@@ -59,14 +59,24 @@ CREATE TABLE IF NOT EXISTS lessons(
 CREATE TABLE IF NOT EXISTS calls(
   id INTEGER PRIMARY KEY, tick INTEGER, char TEXT, model TEXT, messages TEXT, output TEXT,
   ok INTEGER, error TEXT, seconds REAL, tokens_in INTEGER, tokens_out INTEGER, day TEXT);
+CREATE TABLE IF NOT EXISTS research(
+  id INTEGER PRIMARY KEY, idea_id INTEGER, char TEXT, kind TEXT, query TEXT, result TEXT, tick INTEGER);
+CREATE TABLE IF NOT EXISTS verifications(
+  id INTEGER PRIMARY KEY, idea_id INTEGER, model TEXT, verdict TEXT, score INTEGER, body TEXT, sources TEXT, tick INTEGER);
+CREATE TABLE IF NOT EXISTS improvements(
+  id INTEGER PRIMARY KEY, project_id INTEGER, author TEXT, kind TEXT, title TEXT, what TEXT, why TEXT,
+  sources TEXT DEFAULT '[]', status TEXT DEFAULT 'new', reason TEXT, tick INTEGER);
+CREATE TABLE IF NOT EXISTS spend(
+  id INTEGER PRIMARY KEY, expert TEXT, purpose TEXT, usd REAL, tick INTEGER, day TEXT, at TEXT);
 CREATE INDEX IF NOT EXISTS calls_day ON calls(day);
 CREATE TABLE IF NOT EXISTS dataset(
   id INTEGER PRIMARY KEY, char TEXT, source TEXT, messages TEXT, status TEXT DEFAULT 'candidate', tick INTEGER);
 """
 
 # Столбцы, появившиеся после первого запуска: мир на ноутбуке уже живёт, его база обновляется на месте.
-ADDED = {"inbox": {"letter_id": "INTEGER"}, "analyses": {"rivals": "TEXT"},
-         "requests": {"taken": "INTEGER"}, "tasks": {"for_human": "INTEGER"}}
+ADDED = {"inbox": {"letter_id": "INTEGER"}, "analyses": {"rivals": "TEXT", "market": "TEXT", "edge": "TEXT", "vs_llm": "TEXT"},
+         "requests": {"taken": "INTEGER"}, "tasks": {"for_human": "INTEGER"},
+         "ideas": {"form": "TEXT", "edge": "TEXT"}, "projects": {"checked": "INTEGER", "stale": "INTEGER"}}
 
 
 def now() -> str:
